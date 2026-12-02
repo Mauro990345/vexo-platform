@@ -34,10 +34,20 @@ describe("PromptTextarea", () => {
     expect(markup).toContain("Copiar com números");
   });
 
-  it("textarea sem wrap (whitespace-pre + rolagem própria) — mantém a numeração alinhada por linha lógica", () => {
+  it("textarea NÃO tem classe de rolagem horizontal/sem-wrap — quebra linha automaticamente (pedido explícito)", () => {
     const markup = renderToStaticMarkup(
       <PromptTextarea id="aiSystemPrompt" name="aiSystemPrompt" defaultValue="Oi" placeholder="" />
     );
-    expect(markup).toContain("whitespace-pre");
+    const textareaTag = markup.match(/<textarea[^>]*>/)?.[0] ?? "";
+    expect(textareaTag).not.toContain("overflow-x-auto");
+    expect(textareaTag).not.toContain("whitespace-pre\"");
+  });
+
+  it("espelho de medição (whitespace-pre-wrap) existe fora da tela, uma linha por entrada, pra manter a numeração alinhada mesmo com linha quebrando", () => {
+    const markup = renderToStaticMarkup(
+      <PromptTextarea id="aiSystemPrompt" name="aiSystemPrompt" defaultValue={"Linha 1\nLinha 2"} placeholder="" />
+    );
+    expect(markup).toContain("whitespace-pre-wrap");
+    expect(markup).toContain("left-[-9999px]");
   });
 });
