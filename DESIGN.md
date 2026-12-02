@@ -1754,6 +1754,44 @@ sua própria caixinha "Enviar", na aba "Prompt de conversação da IA" > "Config
 - **Responsivo**: validado em 390/414px e 1366px via Playwright (Tailwind compilado) em
   `agente-ia/page.layout.test.ts` — sem rolagem horizontal em nenhuma das 4 abas.
 
+## Agente de IA — numeração de linha no prompt + "Copiar com números"
+
+Problema real: o prompt de conversação (`PromptTextarea.tsx`, aba "Prompt de conversação da IA")
+fica longo e difícil de referenciar trecho por trecho ao discutir ajustes — "muda a frase na linha
+X" não tinha como apontar pra uma linha de verdade. Ganhou numeração de linha, estilo editor de
+código, e um botão que copia o texto já numerado.
+
+- **Gutter de numeração ao lado do textarea** (`<div aria-hidden="true">`, uma `<div>` por linha),
+  mesma fonte/tamanho/padding do textarea (`font-mono text-card`, `py-2`) — nunca com
+  `line-height` escrito à mão, pra nunca desalinhar se algum token mudar. Fundo levemente distinto
+  (`bg-vexo-surface`, textarea em `bg-vexo-bg`) só pra separar visualmente as duas colunas, sem
+  borda extra entre elas.
+- **Sem quebra de linha automática no textarea** (`whitespace-pre` + rolagem horizontal própria,
+  nunca wrap) — de propósito: o gutter numera por `"\n"`, não por linha visual; uma linha longa que
+  quebrasse em 2+ linhas na tela desalinharia a numeração do resto do texto pra baixo dela.
+- **Altura do gutter sincronizada por `ResizeObserver`, nunca por flexbox puro**: o container é
+  `flex items-start` (não o `stretch` padrão) — com `stretch`, o conteúdo do gutter (uma linha por
+  `"\n"`, pode passar de 60) dita a altura da LINHA inteira do flex e infla o textarea junto. A
+  altura real vem de medir o textarea (`getBoundingClientRect`, nunca `ResizeObserverEntry.
+  contentRect` — esse mede só a caixa de conteúdo, sem padding, e desalinha o gutter pela altura do
+  `py-2`) dentro de um `useLayoutEffect` (nunca `useEffect`, pra medir antes da 1ª pintura) +
+  `ResizeObserver` no próprio elemento, cobrindo inclusive quando a pessoa arrasta a alça de
+  redimensionar (`resize-y`, preservado).
+- **Rolagem sincronizada**: `onScroll` do textarea copia `scrollTop` pro gutter — scroll sempre
+  junto, sem nenhuma rolagem própria visível no gutter (`overflow-hidden`, nunca `overflow-auto`).
+- **Botão "Copiar com números"** (`Button` existente, `variant="ghost" size="sm"`), ao lado do
+  contador de caracteres — formato `"N: conteúdo"`, ou só `"N:"` (sem espaço sobrando) pra linha
+  vazia. Lógica pura em `src/lib/prompt-line-numbers.ts` (`buildNumberedPromptText`), testável sem
+  DOM — o componente só lê o resultado e manda pro clipboard. Rótulo vira "Copiado!" por 2s depois
+  do clique (sem toast novo).
+- **A numeração NUNCA entra no valor salvo**: `value` (o que o `<textarea name="aiSystemPrompt">`
+  manda pro form/Server Action) continua sendo exatamente o texto puro digitado — a numeração só
+  existe no gutter (`aria-hidden`, nunca lido por nada) e no texto que vai pro clipboard no clique,
+  dois lugares que LEEM `value`, nenhum que o modifica.
+- **Responsivo**: a largura do textarea volta a ser só o que sobra ao lado do gutter dentro do
+  mesmo container (`min-w-0 flex-1`) — continua nunca mais largo que o form (validado em
+  `agente-ia/page.layout.test.ts`, mesmo teste de sempre).
+
 ## Menu global (`AppShell`) — item "Status" + badge de contagem
 
 Problema real: `/crm/dispatch-status` (diagnóstico de mensagens presas/falhadas, ver seção
