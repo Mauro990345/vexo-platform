@@ -17,14 +17,18 @@ import { promptLines, buildNumberedPromptText } from "@/lib/prompt-line-numbers"
 // pro clipboard quando a pessoa clica em "Copiar com números" — dois
 // lugares que leem `value`, nenhum que o modifica.
 //
-// Sem wrap de propósito (whiteSpace: "pre" + rolagem horizontal, nunca
-// quebra de linha automática): cada "\n" do texto é exatamente UMA linha
-// visual, senão uma linha longa que quebrasse em 2+ linhas na tela
-// desalinharia a numeração (o gutter conta só por "\n", não por linha
-// visual). Mesma fonte/tamanho/padding-top no gutter e no textarea (sem
-// nenhum line-height escrito à mão) garante que as duas colunas nunca
-// desalinhem — se algum dia divergirem, é porque alguém mudou uma classe
-// só de um dos dois.
+// Pedido explícito (correção): o textarea agora QUEBRA linha automaticamente
+// (word-wrap) em vez de rolar pros lados — mas uma linha "lógica" (entre
+// dois "\n") que vira 2+ linhas VISUAIS continua contando como UM número só,
+// alinhado ao topo do bloco dela. Isso é o que o espelho invisível
+// (mirrorRef) resolve: como o <textarea> nunca expõe "quantas linhas
+// visuais isto virou" por API nenhuma, um <div> com a MESMA fonte/largura/
+// quebra de linha (fora da tela, nunca visível) renderiza o texto LINHA A
+// LINHA e cada <div> dele é medido de verdade (getBoundingClientRect) — essa
+// altura real (1 linha ou várias, dependendo de ter quebrado) é aplicada
+// como altura explícita no número correspondente do gutter. Sem isso, o
+// gutter (uma entrada por "\n", altura fixa) desalinharia a cada linha que
+// quebrasse visualmente.
 export function PromptTextarea({ id, name, defaultValue, placeholder }: {
   id: string;
   name: string;
@@ -34,8 +38,11 @@ export function PromptTextarea({ id, name, defaultValue, placeholder }: {
   const [value, setValue] = useState(defaultValue);
   const [copied, setCopied] = useState(false);
   const [gutterHeight, setGutterHeight] = useState<number | null>(null);
+  const [mirrorWidth, setMirrorWidth] = useState<number | null>(null);
+  const [lineHeights, setLineHeights] = useState<number[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
+  const mirrorRef = useRef<HTMLDivElement>(null);
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const lines = promptLines(value);
@@ -52,21 +59,37 @@ export function PromptTextarea({ id, name, defaultValue, placeholder }: {
   // (ResizeObserver, inclusive quando a pessoa arrasta a alça de
   // redimensionar — resize-y) — useLayoutEffect, não useEffect, pra medir
   // ANTES da primeira pintura e nunca piscar com a altura errada.
+  //
+  // O MESMO ResizeObserver também captura a LARGURA (contentRect.width —
+  // aqui sim é a caixa certa pra isso: a largura disponível pro texto
+  // quebrar dentro, sem padding, exatamente o que o espelho precisa pra
+  // quebrar do mesmo jeito que o textarea de verdade) — toda vez que o
+  // container muda de largura (responsivo, redimensionar a janela), o
+  // espelho é re-medido com a largura nova, senão a quebra de linha dele
+  // dessincronizaria da quebra real do textarea.
   useLayoutEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
-    // getBoundingClientRect (nunca entry.contentRect) nos dois lugares —
-    // ResizeObserverEntry.contentRect mede a CAIXA DE CONTEÚDO (sem
-    // padding), diferente de getBoundingClientRect (caixa do elemento
-    // inteiro, como o textarea realmente ocupa); misturar as duas fazia o
-    // gutter ficar sistematicamente mais baixo do que o textarea, pela
-    // exata altura do padding vertical (py-2).
-    const measure = () => setGutterHeight(ta.getBoundingClientRect().height);
+    const measure = (entry?: ResizeObserverEntry) => {
+      setGutterHeight(ta.getBoundingClientRect().height);
+      setMirrorWidth(entry ? entry.contentRect.width : ta.clientWidth);
+    };
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver((entries) => measure(entries[0]));
     observer.observe(ta);
     return () => observer.disconnect();
   }, []);
+
+  // Depois que o espelho (abaixo, fora da tela) renderiza com o texto E a
+  // largura atuais, mede a altura real de CADA linha — 1x a altura normal
+  // pra uma linha que coube inteira, 2x+ pra uma que quebrou. Só roda depois
+  // que mirrorWidth já foi medido (nunca antes, senão mediria quebrando na
+  // largura errada, do primeiro render).
+  useLayoutEffect(() => {
+    if (mirrorWidth === null || !mirrorRef.current) return;
+    const heights = Array.from(mirrorRef.current.children).map((child) => child.getBoundingClientRect().height);
+    setLineHeights(heights);
+  }, [value, mirrorWidth]);
 
   function syncGutterScroll(e: React.UIEvent<HTMLTextAreaElement>) {
     if (gutterRef.current) {
@@ -87,16 +110,23 @@ export function PromptTextarea({ id, name, defaultValue, placeholder }: {
   }
 
   return (
-    <div>
+    // relative de propósito: âncora local pro espelho (position: absolute,
+    // mais abaixo) — sem isso ele se posicionaria contra o ancestral
+    // posicionado mais próximo na página inteira (pode nem ser este
+    // componente), arriscando alargar a rolagem horizontal da PÁGINA por
+    // causa de um elemento que não deveria aparecer em lugar nenhum.
+    <div className="relative">
       <div className="flex items-start overflow-hidden rounded-lg border-2 border-vexo-accent/40 bg-vexo-bg focus-within:border-vexo-accent">
         <div
           ref={gutterRef}
           aria-hidden="true"
           style={gutterHeight !== null ? { height: gutterHeight } : undefined}
-          className="select-none overflow-hidden whitespace-pre bg-vexo-surface py-2 pl-2 pr-2 text-right font-mono text-card text-vexo-muted"
+          className="select-none overflow-hidden bg-vexo-surface py-2 pl-2 pr-2 text-right font-mono text-card leading-normal text-vexo-muted"
         >
           {lines.map((_, i) => (
-            <div key={i}>{i + 1}</div>
+            <div key={i} style={lineHeights[i] !== undefined ? { height: lineHeights[i] } : undefined}>
+              {i + 1}
+            </div>
           ))}
         </div>
         <textarea
@@ -109,8 +139,25 @@ export function PromptTextarea({ id, name, defaultValue, placeholder }: {
           onScroll={syncGutterScroll}
           placeholder={placeholder}
           spellCheck={false}
-          className="min-w-0 flex-1 resize-y overflow-x-auto whitespace-pre bg-transparent px-3 py-2 font-mono text-card outline-none"
+          className="min-w-0 flex-1 resize-y bg-transparent px-3 py-2 font-mono text-card leading-normal outline-none"
         />
+      </div>
+      {/* Espelho de medição — nunca visível (fora da tela, aria-hidden),
+          existe só pra medir a altura real de cada linha depois de quebrar.
+          Mesma fonte/tamanho/padding horizontal/quebra de linha do
+          textarea, largura igual à área de texto disponível (mirrorWidth,
+          medida acima) — sem isso a quebra do espelho não bateria com a
+          quebra de verdade. " " no lugar de linha vazia porque uma
+          <div> vazia colapsa pra altura 0, o que descolaria o número dela. */}
+      <div
+        ref={mirrorRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute left-[-9999px] top-0 whitespace-pre-wrap break-words font-mono text-card leading-normal"
+        style={{ width: mirrorWidth ?? undefined }}
+      >
+        {lines.map((line, i) => (
+          <div key={i}>{line.length > 0 ? line : " "}</div>
+        ))}
       </div>
       <div className="mt-1 flex items-center justify-between gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={handleCopyWithNumbers}>

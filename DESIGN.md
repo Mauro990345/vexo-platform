@@ -1766,9 +1766,10 @@ código, e um botão que copia o texto já numerado.
   `line-height` escrito à mão, pra nunca desalinhar se algum token mudar. Fundo levemente distinto
   (`bg-vexo-surface`, textarea em `bg-vexo-bg`) só pra separar visualmente as duas colunas, sem
   borda extra entre elas.
-- **Sem quebra de linha automática no textarea** (`whitespace-pre` + rolagem horizontal própria,
-  nunca wrap) — de propósito: o gutter numera por `"\n"`, não por linha visual; uma linha longa que
-  quebrasse em 2+ linhas na tela desalinharia a numeração do resto do texto pra baixo dela.
+- **Quebra de linha automática no textarea** (word-wrap normal, sem rolagem horizontal — ver rodada
+  2 abaixo) — o gutter numera por `"\n"` (linha LÓGICA), não por linha visual; quando uma linha
+  lógica quebra em 2+ linhas na tela, o número dela fica mais alto (altura real medida, ver rodada
+  2), nunca duplicado nem desalinhado do resto do texto abaixo.
 - **Altura do gutter sincronizada por `ResizeObserver`, nunca por flexbox puro**: o container é
   `flex items-start` (não o `stretch` padrão) — com `stretch`, o conteúdo do gutter (uma linha por
   `"\n"`, pode passar de 60) dita a altura da LINHA inteira do flex e infla o textarea junto. A
@@ -1791,6 +1792,33 @@ código, e um botão que copia o texto já numerado.
 - **Responsivo**: a largura do textarea volta a ser só o que sobra ao lado do gutter dentro do
   mesmo container (`min-w-0 flex-1`) — continua nunca mais largo que o form (validado em
   `agente-ia/page.layout.test.ts`, mesmo teste de sempre).
+
+### Numeração de linha no prompt — rodada 2 (correção: texto comprido estourava a largura, virou rolagem horizontal)
+
+Bug real reportado: a 1ª rodada (acima) desligou o wrap de propósito (`whitespace-pre`) pra manter
+a numeração simples — mas isso fez qualquer linha comprida estourar a largura do campo e virar
+rolagem horizontal, em vez de quebrar. Pedido explícito: quebrar automaticamente (word-wrap) sem
+perder a numeração sincronizada — uma linha lógica longa vira várias linhas visuais, mas conta
+como UM número só, alinhado ao topo do bloco.
+
+- **Textarea volta a quebrar normalmente** (removido `whitespace-pre`/`overflow-x-auto` — o
+  `<textarea>` já quebra por padrão (UA stylesheet), bastou parar de desligar isso).
+- **Espelho de medição invisível** (`mirrorRef`, `position: absolute; left: -9999px`, dentro de um
+  wrapper `relative` — âncora LOCAL de propósito, senão um ancestral posicionado em outro lugar da
+  página poderia alargar a rolagem horizontal da PÁGINA inteira por causa de um elemento que nunca
+  deveria aparecer em lugar nenhum): como o `<textarea>` não expõe "quantas linhas visuais isto
+  virou" por nenhuma API, um `<div>` fora da tela, com a MESMA fonte/tamanho/padding horizontal/
+  quebra de linha (`whitespace-pre-wrap`) e a MESMA largura do textarea (medida via
+  `ResizeObserverEntry.contentRect.width` — aqui sim essa caixa é a certa, é exatamente a largura
+  disponível pro texto quebrar dentro), renderiza o texto uma `<div>` por linha LÓGICA. Cada
+  `<div>` é medido de verdade (`getBoundingClientRect`) depois que o espelho já tem a largura e o
+  texto certos (`useLayoutEffect` com `[value, mirrorWidth]`) — essa altura real (1x normal, ou
+  várias, se a linha quebrou) vira a altura explícita do número correspondente no gutter.
+- **Linha vazia no espelho usa `" "`** (nunca string vazia) — uma `<div>` sem conteúdo nenhum
+  colapsa pra altura 0, o que desgrudaria o número dela do resto.
+- **Mesma fonte/tamanho/`leading-normal` nos três** (gutter, textarea, espelho) — agora escrito
+  explicitamente nos três (antes "nunca à mão" bastava por serem só dois; com o espelho precisando
+  bater exatamente, ficou mais seguro fixar o mesmo valor nos três do que confiar em herança).
 
 ## Menu global (`AppShell`) — item "Status" + badge de contagem
 
