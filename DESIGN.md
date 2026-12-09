@@ -1935,3 +1935,24 @@ além de ir direto no banco. Agora cada mensagem da lista tem um botão "Descart
   dois badges da sidebar (`clinicas/[id]/layout.tsx`/`conversas/[id]/layout.tsx`,
   `prisma.message.count`) — as quatro contagens/listagens do sistema que mostram "falhas"
   agora concordam entre si sobre o que já foi descartado.
+
+## Briefing — botão "Editar nomes" no `BriefingLinkSection` (sem gerar token novo)
+
+Problema real: os dois nomes exibidos no cabeçalho da página pública de briefing ("Enviado pra
+[cliente] · [clínica]") só podiam ser definidos uma vez, na criação do link — pra corrigir um
+nome digitado errado, a única saída era "Cancelar" (apaga o `BriefingLink`, o cliente perde o
+link que já pode ter guardado/aberto) e gerar um novo, com token/URL diferentes.
+
+- **Terceiro botão, "Editar nomes"**, entre "Copiar link" e "Cancelar" (mesmo estilo neutro de
+  borda já usado por "Cancelar" no `ClientAccessModal`/`ClientFilaLinkSection` — nunca accent nem
+  error, pra não competir com os dois já existentes). Clicar troca a seção pelos MESMOS dois
+  inputs do formulário de criação, só que pré-preenchidos com `link.clientDisplayName`/
+  `clinicDisplayName` atuais.
+- **`updateBriefingLinkNames` (nova action, `clinicas/actions.ts`)** — `prisma.briefingLink.update`
+  por `clinicId` (não por `token`), trocando só os dois campos de texto; `token`, `createdAt` e
+  qualquer `Briefing` (respostas) já associado continuam intocados. Mesma validação de "não vazio"
+  da criação, reaproveitada (não chama `getOrCreateBriefingLink` de novo — essa, de propósito,
+  nunca sobrescreve nomes já salvos, ver comentário nela).
+- **Responsivo**: validado em 360px (Playwright, smoke test manual) — os 3 botões (com rótulo de
+  2 palavras cada) quebram em 2 linhas dentro do próprio botão quando precisa, nunca estouram a
+  largura do card nem geram rolagem horizontal.

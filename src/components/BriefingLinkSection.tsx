@@ -2,13 +2,20 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
-import { getOrCreateBriefingLink, revokeBriefingLink } from "@/app/crm/clinicas/actions";
+import { getOrCreateBriefingLink, revokeBriefingLink, updateBriefingLinkNames } from "@/app/crm/clinicas/actions";
 
 type BriefingLink = { token: string; url: string; clientDisplayName: string; clinicDisplayName: string };
 
 // Mesmo padrão do ClientPanelLinkSection: criar (com um pequeno formulário
 // antes, pro Mauro informar o nome do cliente e o nome da clínica que
 // aparecem no cabeçalho da página pública) e cancelar — sem "regenerar".
+//
+// Pedido explícito: editar os dois nomes DEPOIS de o link já existir, sem
+// precisar cancelar e gerar um token novo (isso trocaria a URL — o cliente
+// perderia o link que já pode ter guardado/aberto). "Editar nomes" reaproveita
+// os MESMOS dois inputs do formulário de criação, só que pré-preenchidos com
+// o valor atual e ligados a uma action diferente (updateBriefingLinkNames,
+// que atualiza o BriefingLink existente em vez de criar um novo).
 export function BriefingLinkSection({
   clinicId,
   initialLink,
@@ -21,6 +28,9 @@ export function BriefingLinkSection({
   const [link, setLink] = useState<BriefingLink | null>(initialLink);
   const [clientDisplayName, setClientDisplayName] = useState("");
   const [clinicDisplayName, setClinicDisplayName] = useState(defaultClinicDisplayName);
+  const [editingNames, setEditingNames] = useState(false);
+  const [editClientDisplayName, setEditClientDisplayName] = useState("");
+  const [editClinicDisplayName, setEditClinicDisplayName] = useState("");
   const [pending, setPending] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +75,68 @@ export function BriefingLinkSection({
     }
   }
 
+  function startEditingNames() {
+    if (!link) return;
+    setEditClientDisplayName(link.clientDisplayName);
+    setEditClinicDisplayName(link.clinicDisplayName);
+    setError(null);
+    setEditingNames(true);
+  }
+
+  async function handleSaveNames() {
+    setPending(true);
+    setError(null);
+    try {
+      const updated = await updateBriefingLinkNames(clinicId, editClientDisplayName, editClinicDisplayName);
+      setLink((prev) => (prev ? { ...prev, ...updated } : prev));
+      setEditingNames(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao salvar os nomes.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (link && editingNames) {
+    return (
+      <div className="space-y-2 text-xs">
+        <input
+          type="text"
+          value={editClientDisplayName}
+          onChange={(e) => setEditClientDisplayName(e.target.value)}
+          placeholder="Nome do cliente (ex: Dra. Ana)"
+          className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 outline-none focus:border-vexo-accent"
+        />
+        <input
+          type="text"
+          value={editClinicDisplayName}
+          onChange={(e) => setEditClinicDisplayName(e.target.value)}
+          placeholder="Nome da clínica"
+          className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 outline-none focus:border-vexo-accent"
+        />
+        {error && <p className="text-vexo-error">{error}</p>}
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={handleSaveNames}
+            disabled={pending || !editClientDisplayName.trim() || !editClinicDisplayName.trim()}
+            className="flex-1 rounded-lg border border-vexo-accent px-2.5 py-1.5 font-medium text-vexo-accent hover:bg-vexo-accent/10 disabled:opacity-50"
+          >
+            {pending ? "Salvando..." : "Salvar nomes"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditingNames(false)}
+            disabled={pending}
+            className="shrink-0 rounded-lg border border-vexo-border px-2.5 py-1.5 font-medium text-vexo-muted hover:border-vexo-accent hover:text-vexo-accent disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (link) {
     return (
       <div className="space-y-2 text-xs">
@@ -84,6 +156,14 @@ export function BriefingLinkSection({
           >
             {copied ? <Check className="h-3.5 w-3.5" strokeWidth={2} /> : <Copy className="h-3.5 w-3.5" strokeWidth={2} />}
             {copied ? "Copiado!" : "Copiar link"}
+          </button>
+          <button
+            type="button"
+            onClick={startEditingNames}
+            disabled={pending}
+            className="shrink-0 rounded-lg border border-vexo-border px-2.5 py-1.5 font-medium text-vexo-muted hover:border-vexo-accent hover:text-vexo-accent disabled:opacity-50"
+          >
+            Editar nomes
           </button>
           <button
             type="button"
