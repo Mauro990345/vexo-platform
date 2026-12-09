@@ -698,6 +698,34 @@ export async function revokeBriefingLink(clinicId: string): Promise<void> {
   revalidatePath(`/crm/clinicas/${clinicId}/briefing`);
 }
 
+// Pedido explícito: editar os dois nomes (cliente/clínica) exibidos no
+// cabeçalho da página pública SEM revogar e gerar um link novo — antes
+// disto, a única forma de corrigir um nome digitado errado era cancelar
+// (apaga o token, o cliente perde o link que já pode ter guardado/aberto)
+// e criar de novo. Só troca os dois campos de texto — token, createdAt e
+// as respostas já enviadas (Briefing, se existirem) continuam intactos.
+export async function updateBriefingLinkNames(
+  clinicId: string,
+  clientDisplayName: string,
+  clinicDisplayName: string
+): Promise<{ clientDisplayName: string; clinicDisplayName: string }> {
+  await requireInternalSession();
+
+  const trimmedClientName = clientDisplayName.trim();
+  const trimmedClinicName = clinicDisplayName.trim();
+  if (!trimmedClientName || !trimmedClinicName) {
+    throw new Error("Informe o nome do cliente e o nome da clínica.");
+  }
+
+  await prisma.briefingLink.update({
+    where: { clinicId },
+    data: { clientDisplayName: trimmedClientName, clinicDisplayName: trimmedClinicName },
+  });
+
+  revalidatePath(`/crm/clinicas/${clinicId}/briefing`);
+  return { clientDisplayName: trimmedClientName, clinicDisplayName: trimmedClinicName };
+}
+
 export async function setConversationStatus(
   conversationId: string,
   status: "IN_CONVERSATION" | "LOST" | "FOLLOW_UP"
