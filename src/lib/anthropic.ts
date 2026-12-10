@@ -95,30 +95,40 @@ Responda SOMENTE com um JSON no formato:
 
 // Variante de CLASSIFIER_SYSTEM_PROMPT (acima) pra contas STORE (ver
 // AccountType, Clinic.accountType) — lojas de prospecção (móveis
-// planejados, bike elétrica, iPhone etc.), sem agendamento. O conceito
-// "needsHuman" é reaproveitado pra representar "lead qualificado,
-// transfere pro vendedor" (ver o bloco needsHuman em
-// handleInboundInstagramMessage, conversation-pipeline.ts, que dispara o
-// aviso por WhatsApp ao dono/vendedor quando a conta é STORE). De
-// propósito GENÉRICO, sem vocabulário de nenhum nicho específico — o
-// vocabulário/catálogo de cada nicho já entra pela própria conversa via
+// planejados, bike elétrica, iPhone etc.), sem agendamento. De propósito
+// GENÉRICO, sem vocabulário de nenhum nicho específico — o vocabulário/
+// catálogo de cada nicho já entra pela própria conversa via
 // Clinic.aiSystemPrompt, não precisa duplicar aqui (ver pedido do
 // usuário: "o que muda por nicho é só conteúdo/configuração").
+//
+// IMPORTANTE: needsHuman aqui NÃO qualifica lead por inferência (ambiente
+// citado + sinal indireto de intenção, ex. prazo/preço) — isso foi removido
+// de propósito depois de um furo real: um lead pode citar o ambiente e até
+// perguntar preço, e ainda assim dizer explicitamente que não quer falar
+// com o vendedor agora ("vou deixar mais pra frente", "só pesquisando por
+// enquanto") — inferir qualificação por esses sinais indiretos escalonava
+// esse lead por engano. A qualificação de lead (ambiente + intenção) agora
+// é um fluxo SEPARADO, de confirmação explícita: a IA pergunta diretamente
+// se o lead quer ser conectado ao vendedor (ferramenta
+// offer_seller_transfer) e um classificador estreito
+// (classifySellerTransferReply, abaixo) decide só a partir da resposta a
+// ESSA pergunta específica — ver o bloco de sellerTransferOfferedAt/
+// sellerTransferConfirmedAt em conversation-pipeline.ts. O needsHuman deste
+// prompt fica só com o mesmo papel que já tem pra Clínica: pedido EXPLÍCITO
+// do lead pra falar com humano/vendedor, ou mensagem hostil/abusiva — sinal
+// direto do próprio lead, nunca inferência de conteúdo.
 const CLASSIFIER_SYSTEM_PROMPT_STORE = `Você analisa uma conversa de social selling (Instagram) entre um lead e uma
 IA representando uma loja. Sua função é puramente de bastidor: classificar o estado da conversa, nunca
 responder ao lead.
 
 Responda SOMENTE com um JSON no formato:
 {
-  "needsHuman": boolean,       // true se o lead estiver QUALIFICADO pra transferir pro vendedor: mencionou um
-                                 // ambiente/produto/necessidade ESPECÍFICO (não uma pergunta genérica/de
-                                 // listagem) E deu pelo menos um sinal claro de intenção de compra — prazo
-                                 // ("preciso pra semana que vem", "é urgente"), pediu preço/orçamento
-                                 // específico, ou se ofereceu a mandar foto/medida do ambiente. Também true
-                                 // se o lead pedir EXPLICITAMENTE pra falar com um humano/vendedor, ou se a
-                                 // mensagem for hostil/abusiva. Sinal genérico sem nenhum dos dois elementos
-                                 // (ambiente específico + intenção) NÃO qualifica ainda — continue
-                                 // conversando normalmente.
+  "needsHuman": boolean,       // true SÓ se o lead pedir EXPLICITAMENTE pra falar com um humano/vendedor/atendente,
+                                 // ou se a mensagem for hostil/abusiva. NUNCA marque true por inferir interesse de
+                                 // compra pelo conteúdo da conversa (ambiente citado, pergunta de preço, prazo
+                                 // etc.) — isso é tratado por um fluxo separado, de confirmação explícita (ver
+                                 // offer_seller_transfer). Sem pedido explícito ou hostilidade, mantenha false e
+                                 // continue a conversa normalmente.
   "needsHumanReason": string,   // curto motivo, vazio se needsHuman=false
   "summary": string,            // resumo de 1-2 frases do estado atual da conversa
   "suggestedFollowUp": boolean, // PADRÃO: true. Mesma regra de silêncio de uma clínica: silêncio do lead
@@ -251,6 +261,83 @@ export async function classifyAttendanceReply(
 }
 
 // -----------------------------------------------------------------------
+// Bastidor (Haiku) — resposta do lead à oferta de transferência pro
+// vendedor/dono, contas STORE (ver offer_seller_transfer,
+// Conversation.sellerTransferOfferedAt, conversation-pipeline.ts)
+// -----------------------------------------------------------------------
+
+export type SellerTransferReplyDecision = "CONFIRMA" | "RECUSA" | "DUVIDA";
+
+// Mesmo motivo/padrão de classifyAttendanceReply (acima): em vez de
+// confiar que a IA "sabe" que já fez essa pergunta específica e decide por
+// conta própria se a resposta foi um "sim", um classificador de bastidor
+// ESTREITO (só a resposta mais recente do lead a ESSA pergunta pendente,
+// nunca o resto da conversa) decide por código. Isso substitui qualquer
+// tentativa de inferir qualificação pelo conteúdo geral da conversa (ver
+// comentário grande em CLASSIFIER_SYSTEM_PROMPT_STORE pro furo real que
+// motivou essa troca) — a transferência só acontece com uma confirmação
+// explícita e INEQUÍVOCA do lead a uma pergunta direta feita pela própria
+// IA.
+//
+// CONFIRMA = sim, claro e inequívoco. RECUSA = não quer agora, ou qualquer
+// recusa/enrolação clara ("vou deixar mais pra frente", "só pesquisando por
+// enquanto", "não, obrigado"). DUVIDA = resposta ambígua, mudou de assunto,
+// ou não dá pra decidir com segurança — tratado pelo chamador como "ainda
+// sem resposta clara": não dispara nada, não cancela a oferta pendente (um
+// job de expiração de 24h, independente, decide depois se ela não for
+// nunca respondida — ver processSellerTransferTimeouts,
+// conversation-pipeline.ts). Mesmo comportamento seguro de
+// classifyAttendanceReply: qualquer falha real de chamada/parsing também
+// cai em DUVIDA, nunca lança e nunca assume confirmação por padrão.
+const SELLER_TRANSFER_REPLY_CLASSIFIER_PROMPT = `Você é uma IA de bastidor de uma loja (social selling, Instagram).
+Sua função é puramente de bastidor: classificar a resposta mais recente do lead, nunca responder a ele.
+
+Contexto: a loja acabou de perguntar ao lead, diretamente, se ele quer que a IA já o conecte com o
+vendedor/dono pra receber um orçamento. Você recebe o fim da conversa, terminando na resposta do lead a essa
+pergunta (ou à conversa que se seguiu a ela).
+
+Responda SOMENTE com um JSON no formato:
+{
+  "decision": "CONFIRMA" | "RECUSA" | "DUVIDA"
+}
+
+"CONFIRMA": o lead disse SIM de forma clara e inequívoca a ser conectado com o vendedor agora (ex.: "sim,
+pode passar", "quero sim", "manda meu contato pra ele", "pode ser").
+
+"RECUSA": o lead NÃO quer ser conectado agora, de forma clara — inclui recusa direta ("não, obrigado") e
+qualquer sinal claro de que quer esperar/só pesquisar por enquanto ("vou deixar mais pra frente", "ainda
+estou só pesquisando", "depois eu vejo", "não preciso disso agora"). Prefira RECUSA sempre que o lead deixar
+claro que NÃO quer a transferência AGORA, mesmo sem usar a palavra "não".
+
+"DUVIDA": a mensagem é ambígua, incompleta, mudou de assunto, ou não tem relação clara com a pergunta feita
+(ex.: o lead fez uma pergunta nova sobre outro produto sem responder à oferta). Prefira DUVIDA a arriscar
+confirmar ou recusar por engano.`;
+
+export async function classifySellerTransferReply(
+  history: ChatTurn[],
+  provider: LLMProvider = getLLMProvider()
+): Promise<SellerTransferReplyDecision> {
+  const transcript = history.map((t) => `${t.role === "user" ? "LEAD" : "IA"}: ${t.content}`).join("\n");
+
+  try {
+    const response = await provider.complete({
+      tier: "backstage",
+      maxTokens: 100,
+      systemPrompt: SELLER_TRANSFER_REPLY_CLASSIFIER_PROMPT,
+      userMessage: transcript || "(sem mensagens)",
+    });
+    const match = response.text.match(/\{[\s\S]*\}/);
+    const parsed = JSON.parse(match ? match[0] : response.text);
+    if (parsed.decision === "CONFIRMA" || parsed.decision === "RECUSA" || parsed.decision === "DUVIDA") {
+      return parsed.decision;
+    }
+    return "DUVIDA";
+  } catch {
+    return "DUVIDA";
+  }
+}
+
+// -----------------------------------------------------------------------
 // Bastidor (Haiku) — resumo do início de conversas longas
 // -----------------------------------------------------------------------
 
@@ -362,6 +449,16 @@ export type AgentTools = {
   // conversation-pipeline.ts). Opcional: só TOOL_DEFINITIONS_STORE expõe
   // essa ferramenta pro modelo, então só as contas STORE chegam a chamá-la.
   sendCatalogPhoto?: (args: { category: string }) => Promise<{ sent: true } | { error: string }>;
+  // Chamada no MESMO turno em que a IA pergunta diretamente ao lead se
+  // quer ser conectado com o vendedor/dono pra receber um orçamento — só
+  // marca por código que a pergunta foi feita (Conversation.
+  // sellerTransferOfferedAt), nunca envia nada. A transferência de fato só
+  // acontece depois, com uma confirmação explícita do lead a essa mesma
+  // pergunta (ver classifySellerTransferReply, conversation-pipeline.ts) —
+  // ver o comentário grande em CLASSIFIER_SYSTEM_PROMPT_STORE pro motivo
+  // de isso ter deixado de ser inferido. Opcional: só TOOL_DEFINITIONS_STORE
+  // expõe essa ferramenta pro modelo.
+  offerSellerTransfer?: () => Promise<{ offered: true } | { error: string }>;
 };
 
 // Definições de ferramenta em JSON Schema puro (ToolDefinition, neutro de
@@ -514,9 +611,21 @@ export const TOOL_DEFINITIONS_CLINIC: ToolDefinition[] = [
   SEND_RESULT_PHOTO_DEFINITION,
 ];
 
+// Marca, por código, que a IA acabou de perguntar diretamente ao lead se
+// quer ser conectado ao vendedor/dono pra receber um orçamento — NUNCA
+// confirma a transferência por si só (ver o comentário grande em
+// CLASSIFIER_SYSTEM_PROMPT_STORE e classifySellerTransferReply).
+const OFFER_SELLER_TRANSFER_DEFINITION: ToolDefinition = {
+  name: "offer_seller_transfer",
+  description:
+    "Chame esta ferramenta no MESMO turno em que você perguntar diretamente ao lead se ele quer que você já o conecte com o vendedor/dono pra receber um orçamento (ex.: 'quer que eu já te passe pro [vendedor], pra ele te mandar um orçamento?'). Chame só quando você estiver fazendo essa pergunta de verdade nesta resposta — nunca antes, nunca como aviso de que vai perguntar depois. Depois de chamar, espere a resposta do lead: se ele confirmar claramente, você vai receber instrução para pedir o WhatsApp dele; se ele disser que não quer agora (ou ficar vago/enrolar), siga a conversa normalmente, sem insistir.",
+  inputSchema: { type: "object", properties: {}, required: [] },
+};
+
 // Ferramentas disponíveis pra uma conta STORE — sem nenhuma ferramenta de
 // agenda (lojas de prospecção não têm agendamento): só captura de dado do
-// lead (nome/WhatsApp) e envio de foto do catálogo.
+// lead (nome/WhatsApp), envio de foto do catálogo e a oferta de
+// transferência pro vendedor.
 export const TOOL_DEFINITIONS_STORE: ToolDefinition[] = [
   {
     name: "save_lead_phone",
@@ -543,6 +652,7 @@ export const TOOL_DEFINITIONS_STORE: ToolDefinition[] = [
     },
   },
   SEND_CATALOG_PHOTO_DEFINITION,
+  OFFER_SELLER_TRANSFER_DEFINITION,
 ];
 
 export async function generateLeadReply(params: {
@@ -610,6 +720,12 @@ export async function generateLeadReply(params: {
         return { error: `Ferramenta não disponível: ${name}` };
       }
       return params.tools.sendCatalogPhoto(input as { category: string });
+    }
+    if (name === "offer_seller_transfer") {
+      if (!params.tools.offerSellerTransfer) {
+        return { error: `Ferramenta não disponível: ${name}` };
+      }
+      return params.tools.offerSellerTransfer();
     }
     return { error: `Ferramenta desconhecida: ${name}` };
   };

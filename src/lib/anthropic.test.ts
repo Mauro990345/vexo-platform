@@ -3,6 +3,7 @@ import type { CompleteRequest, ConverseRequest, LLMProvider } from "@/lib/llm/ty
 import {
   classifyConversation,
   classifyAttendanceReply,
+  classifySellerTransferReply,
   summarizeOlderTurns,
   generateLeadReply,
   TOOL_DEFINITIONS_STORE,
@@ -140,14 +141,14 @@ describe("classifyConversation", () => {
     expect(request.systemPrompt).toContain("clínica de saúde estética/odontológica");
   });
 
-  it("usa o prompt de loja (CLASSIFIER_SYSTEM_PROMPT_STORE) quando accountType é STORE", async () => {
+  it("usa o prompt de loja (CLASSIFIER_SYSTEM_PROMPT_STORE) quando accountType é STORE — needsHuman só pra pedido explícito de humano/mensagem hostil", async () => {
     const complete = vi.fn(async (_request: CompleteRequest): Promise<{ text: string }> => ({
-      text: '{"needsHuman": true, "needsHumanReason": "lead qualificado", "summary": "x", "suggestedFollowUp": false, "suggestedFollowUpReason": "y"}',
+      text: '{"needsHuman": true, "needsHumanReason": "pediu pra falar com atendente", "summary": "x", "suggestedFollowUp": false, "suggestedFollowUpReason": "y"}',
     }));
     const provider = fakeProvider({ complete });
 
     const signal = await classifyConversation(
-      [{ role: "user", content: "quero o sofá modular pra sala, preciso até semana que vem, pode me mandar o preço?" }],
+      [{ role: "user", content: "quero falar com um atendente de verdade" }],
       "STORE",
       provider
     );
@@ -156,7 +157,29 @@ describe("classifyConversation", () => {
     expect(request.systemPrompt).toContain("loja");
     expect(request.systemPrompt).not.toContain("clínica de saúde estética/odontológica");
     expect(signal.needsHuman).toBe(true);
-    expect(signal.needsHumanReason).toBe("lead qualificado");
+    expect(signal.needsHumanReason).toBe("pediu pra falar com atendente");
+  });
+
+  // Furo real corrigido: o prompt de loja chegou a qualificar lead por
+  // inferência (ambiente citado + sinal indireto de intenção — prazo,
+  // preço, oferta de foto), o que escalonava por engano um lead que citava
+  // o ambiente e até perguntava preço mas dizia explicitamente que não
+  // queria falar com o vendedor agora. Esse critério foi removido — a
+  // qualificação agora é só via confirmação explícita (offer_seller_transfer/
+  // classifySellerTransferReply, conversation-pipeline.ts). Este teste
+  // garante que o texto do prompt não tem mais esse critério de inferência.
+  it("o prompt de loja NÃO tenta mais inferir qualificação por ambiente/sinal indireto (ver classifySellerTransferReply)", async () => {
+    const complete = vi.fn(async (_request: CompleteRequest): Promise<{ text: string }> => ({
+      text: '{"needsHuman": false, "summary": "x", "suggestedFollowUp": true, "suggestedFollowUpReason": "y"}',
+    }));
+    const provider = fakeProvider({ complete });
+
+    await classifyConversation([{ role: "user", content: "oi" }], "STORE", provider);
+
+    const request = complete.mock.calls.at(0)?.[0] as unknown as CompleteRequest;
+    expect(request.systemPrompt).not.toContain("ambiente/produto/necessidade");
+    expect(request.systemPrompt).not.toContain("sinal claro de intenção de compra");
+    expect(request.systemPrompt).toContain("EXPLICITAMENTE");
   });
 });
 
@@ -246,6 +269,98 @@ describe("classifyAttendanceReply", () => {
     });
 
     const decision = await classifyAttendanceReply([{ role: "user", content: "sim" }], provider);
+
+    expect(decision).toBe("DUVIDA");
+  });
+});
+
+// Classificador estreito da resposta do lead à oferta de transferência pro
+// vendedor, contas STORE (ver offer_seller_transfer, conversation-pipeline.ts)
+// — substitui a qualificação de lead por inferência de conteúdo (ver
+// comentário grande em CLASSIFIER_SYSTEM_PROMPT_STORE pro furo real que
+// motivou essa troca). Mesmo contrato seguro de classifyAttendanceReply:
+// nunca lança, qualquer ambiguidade ou falha cai em DUVIDA.
+describe("classifySellerTransferReply", () => {
+  it("usa o tier backstage e manda o histórico formatado como transcript", async () => {
+    const complete = vi.fn(async (_request: CompleteRequest) => ({ text: '{"decision": "CONFIRMA"}' }));
+    const provider = fakeProvider({ complete });
+
+    const decision = await classifySellerTransferReply(
+      [
+        { role: "assistant", content: "Quer que eu já te passe pro José, pra ele te mandar um orçamento?" },
+        { role: "user", content: "sim, pode passar" },
+      ],
+      provider
+    );
+
+    expect(decision).toBe("CONFIRMA");
+    const request = complete.mock.calls.at(0)?.[0] as unknown as CompleteRequest;
+    expect(request.tier).toBe("backstage");
+    expect(request.userMessage).toContain("sim, pode passar");
+  });
+
+  it.each(["vou deixar mais pra frente", "só pesquisando por enquanto", "não, obrigado", "ainda não, depois eu vejo"])(
+    '"%s" -> RECUSA (furo real que motivou este classificador: não é qualificação por inferência)',
+    async (leadMessage) => {
+      const provider = fakeProvider({
+        complete: vi.fn(async () => ({ text: '{"decision": "RECUSA"}' })),
+      });
+
+      const decision = await classifySellerTransferReply([{ role: "user", content: leadMessage }], provider);
+
+      expect(decision).toBe("RECUSA");
+    }
+  );
+
+  it("resposta que muda de assunto sem responder à oferta -> DUVIDA", async () => {
+    const provider = fakeProvider({
+      complete: vi.fn(async () => ({ text: '{"decision": "DUVIDA"}' })),
+    });
+
+    const decision = await classifySellerTransferReply(
+      [{ role: "user", content: "vocês tem esse modelo em outra cor?" }],
+      provider
+    );
+
+    expect(decision).toBe("DUVIDA");
+  });
+
+  it("extrai o JSON mesmo com texto extra ao redor", async () => {
+    const provider = fakeProvider({
+      complete: vi.fn(async () => ({ text: 'Claro: {"decision": "CONFIRMA"} — essa é minha resposta.' })),
+    });
+
+    const decision = await classifySellerTransferReply([], provider);
+
+    expect(decision).toBe("CONFIRMA");
+  });
+
+  it("resposta sem JSON válido -> DUVIDA (nunca lança, nunca assume CONFIRMA/RECUSA)", async () => {
+    const provider = fakeProvider({ complete: vi.fn(async () => ({ text: "não sei classificar isso" })) });
+
+    const decision = await classifySellerTransferReply([{ role: "user", content: "??" }], provider);
+
+    expect(decision).toBe("DUVIDA");
+  });
+
+  it("decision fora do enum esperado -> DUVIDA", async () => {
+    const provider = fakeProvider({
+      complete: vi.fn(async () => ({ text: '{"decision": "TALVEZ"}' })),
+    });
+
+    const decision = await classifySellerTransferReply([], provider);
+
+    expect(decision).toBe("DUVIDA");
+  });
+
+  it("erro de chamada ao provider (rede/API) -> DUVIDA, não lança", async () => {
+    const provider = fakeProvider({
+      complete: vi.fn(async () => {
+        throw new Error("rede fora do ar");
+      }),
+    });
+
+    const decision = await classifySellerTransferReply([{ role: "user", content: "sim" }], provider);
 
     expect(decision).toBe("DUVIDA");
   });
@@ -466,7 +581,12 @@ describe("generateLeadReply", () => {
     );
 
     const request = converse.mock.calls.at(0)?.[0] as unknown as ConverseRequest;
-    expect(request.tools.map((t) => t.name)).toEqual(["save_lead_phone", "save_lead_name", "send_catalog_photo"]);
+    expect(request.tools.map((t) => t.name)).toEqual([
+      "save_lead_phone",
+      "save_lead_name",
+      "send_catalog_photo",
+      "offer_seller_transfer",
+    ]);
   });
 
   it("despacha send_catalog_photo pra AgentTools.sendCatalogPhoto via executeTool", async () => {
@@ -498,6 +618,45 @@ describe("generateLeadReply", () => {
       converse: vi.fn(async (request: ConverseRequest) => {
         const result = await request.executeTool("send_catalog_photo", { category: "sofá" });
         expect(result).toEqual({ error: "Ferramenta não disponível: send_catalog_photo" });
+        return { text: "ok" };
+      }),
+    });
+
+    await generateLeadReply(
+      { systemPrompt: "prompt", contextNote: "contexto", history: [], tools: noopTools() },
+      provider
+    );
+  });
+
+  it("despacha offer_seller_transfer pra AgentTools.offerSellerTransfer via executeTool", async () => {
+    const offerSellerTransfer = vi.fn(async () => ({ offered: true as const }));
+    const provider = fakeProvider({
+      converse: vi.fn(async (request: ConverseRequest) => {
+        const result = await request.executeTool("offer_seller_transfer", {});
+        expect(result).toEqual({ offered: true });
+        return { text: "ok" };
+      }),
+    });
+
+    await generateLeadReply(
+      {
+        systemPrompt: "prompt",
+        contextNote: "contexto",
+        history: [],
+        tools: noopTools({ offerSellerTransfer }),
+        toolDefinitions: TOOL_DEFINITIONS_STORE,
+      },
+      provider
+    );
+
+    expect(offerSellerTransfer).toHaveBeenCalledWith();
+  });
+
+  it("retorna erro ao chamar offer_seller_transfer sem AgentTools.offerSellerTransfer configurado", async () => {
+    const provider = fakeProvider({
+      converse: vi.fn(async (request: ConverseRequest) => {
+        const result = await request.executeTool("offer_seller_transfer", {});
+        expect(result).toEqual({ error: "Ferramenta não disponível: offer_seller_transfer" });
         return { text: "ok" };
       }),
     });

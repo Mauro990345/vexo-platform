@@ -2,12 +2,14 @@ import { prisma } from "@/lib/prisma";
 import {
   classifyConversation,
   classifyAttendanceReply,
+  classifySellerTransferReply,
   generateLeadReply,
   TOOL_DEFINITIONS_CLINIC,
   TOOL_DEFINITIONS_STORE,
   type AgentTools,
   type ChatTurn,
   type AttendanceReplyDecision,
+  type SellerTransferReplyDecision,
 } from "@/lib/anthropic";
 import {
   checkAvailability,
@@ -95,6 +97,52 @@ export const CLINIC_CONTACT_CARD_RESEND_COOLDOWN_MS = 60 * 60 * 1000;
 export function resolveClinicWhatsappLink(clientWhatsappNumber: string | null | undefined): string | null {
   const validation = validateBrazilianPhone(clientWhatsappNumber ?? "");
   return validation.valid ? validation.e164 : null;
+}
+
+// Monta e envia o aviso de lead qualificado ao dono/vendedor de uma conta
+// STORE (ver AccountType, Clinic.ownerWhatsappNumber, formatQualifiedLeadAlert),
+// e marca a trava final de "uma vez só" (Conversation.qualifiedLeadAlertSentAt)
+// — reaproveitada pelos 3 caminhos até esse aviso: pedido explícito de
+// humano/mensagem hostil (classifyConversation, dentro de
+// handleInboundInstagramMessage), confirmação explícita da oferta de
+// transferência + WhatsApp dado (idem), e o timeout de 24h sem telefone
+// (processSellerTransferTimeouts, abaixo — roda fora de qualquer turno,
+// então nunca tem `lead`/`clinic`/`chatHistory` de uma closure pra
+// reaproveitar; por isso todos os dados entram explícitos por parâmetro).
+// Só envia quando há instância WhatsApp e número do dono configurados e
+// válidos; falha ao enviar (ex.: instância desconectada) nunca deve
+// quebrar o turno da IA nem o job do worker, só fica registrada no log —
+// NÃO marca qualifiedLeadAlertSentAt nesse caso, pra poder tentar de novo
+// (próximo turno, ou próximo ciclo do job de timeout).
+async function sendQualifiedLeadAlert(params: {
+  clinicId: string;
+  conversationId: string;
+  whatsappInstanceName: string | null;
+  ownerWhatsappNumber: string | null;
+  leadName: string | null;
+  leadPhone: string | null;
+  leadIgUsername: string | null;
+  reason: string | null;
+  recentMessages: { sender: "LEAD" | "IA"; content: string }[];
+}): Promise<void> {
+  const ownerWhatsappE164 = resolveClinicWhatsappLink(params.ownerWhatsappNumber);
+  if (!ownerWhatsappE164 || !params.whatsappInstanceName) return;
+  try {
+    const alertText = formatQualifiedLeadAlert({
+      leadName: params.leadName,
+      leadPhone: params.leadPhone,
+      leadIgUsername: params.leadIgUsername,
+      reason: params.reason,
+      recentMessages: params.recentMessages,
+    });
+    await sendWhatsappMessage(params.whatsappInstanceName, ownerWhatsappE164, alertText);
+    await prisma.conversation.update({
+      where: { id: params.conversationId },
+      data: { qualifiedLeadAlertSentAt: new Date() },
+    });
+  } catch (err) {
+    console.error(`[vexo:store-alert] Falha ao avisar dono/vendedor (conversa=${params.conversationId}):`, err);
+  }
 }
 
 // Peça pura do backfill de histórico (ver bloco de backfill em
@@ -1634,34 +1682,33 @@ export async function handleInboundInstagramMessage(
     // Aviso ao dono/vendedor de uma conta STORE (ver AccountType,
     // Clinic.ownerWhatsappNumber) — mecanismo NOVO e independente do
     // aviso à secretária removido acima (nunca reativa
-    // notifyWhatsappNumber/notifyWhatsappEnabled). Dispara só uma vez por
-    // conversa (qualifiedLeadAlertSentAt), e só quando há instância
-    // WhatsApp e número do dono configurados e válidos — falha ao enviar
-    // (ex.: instância desconectada) nunca deve quebrar o turno da IA, só
-    // fica registrada no log.
+    // notifyWhatsappNumber/notifyWhatsappEnabled). Este caminho é só pro
+    // pedido EXPLÍCITO de humano/mensagem hostil (sinal direto do próprio
+    // lead, via classifyConversation) — NÃO é mais usado pra "qualificar"
+    // lead por inferência de conteúdo (ver o comentário grande em
+    // CLASSIFIER_SYSTEM_PROMPT_STORE, anthropic.ts, pro furo real que
+    // motivou essa separação). O outro caminho até este mesmo aviso —
+    // confirmação explícita da oferta de transferência (offer_seller_transfer/
+    // classifySellerTransferReply) — é tratado mais abaixo, fora deste
+    // bloco (só dispara depois que o lead CONFIRMA e dá o WhatsApp, ou no
+    // timeout de 24h sem telefone). sendQualifiedLeadAlert já cobre a
+    // trava de "uma vez só" (qualifiedLeadAlertSentAt) e a validação de
+    // instância/número — aqui só decide SE este caminho se aplica.
     if (clinic.accountType === "STORE" && !conversation.qualifiedLeadAlertSentAt) {
-      const ownerWhatsappE164 = resolveClinicWhatsappLink(clinic.ownerWhatsappNumber);
-      if (ownerWhatsappE164 && clinic.whatsappInstanceName) {
-        try {
-          const alertText = formatQualifiedLeadAlert({
-            leadName: lead.name,
-            leadPhone: lead.phone,
-            leadIgUsername: lead.igUsername,
-            reason: signal.needsHumanReason,
-            recentMessages: chatHistory.slice(-8).map((turn) => ({
-              sender: turn.role === "user" ? "LEAD" : "IA",
-              content: turn.content,
-            })),
-          });
-          await sendWhatsappMessage(clinic.whatsappInstanceName, ownerWhatsappE164, alertText);
-          await prisma.conversation.update({
-            where: { id: conversation.id },
-            data: { qualifiedLeadAlertSentAt: new Date() },
-          });
-        } catch (err) {
-          console.error(`[vexo:store-alert] Falha ao avisar dono/vendedor (conversa=${conversation.id}):`, err);
-        }
-      }
+      await sendQualifiedLeadAlert({
+        clinicId: clinic.id,
+        conversationId: conversation.id,
+        whatsappInstanceName: clinic.whatsappInstanceName,
+        ownerWhatsappNumber: clinic.ownerWhatsappNumber,
+        leadName: lead.name,
+        leadPhone: lead.phone,
+        leadIgUsername: lead.igUsername,
+        reason: signal.needsHumanReason ?? null,
+        recentMessages: chatHistory.slice(-8).map((turn) => ({
+          sender: turn.role === "user" ? ("LEAD" as const) : ("IA" as const),
+          content: turn.content,
+        })),
+      });
     }
 
     return;
@@ -1678,6 +1725,39 @@ export async function handleInboundInstagramMessage(
     conversationId: conversation.id,
     recentHistory: chatHistory.slice(-6),
   });
+
+  // Confirmação explícita da oferta de transferência pro vendedor, contas
+  // STORE (ver AccountType, offer_seller_transfer) — mesmo motivo de
+  // checkPendingAttendanceReply acima (calculado e APLICADO ANTES de
+  // generateLeadReply, não só no fim do turno): a resposta deste turno
+  // precisa saber de antemão se o lead acabou de confirmar, pra poder
+  // pedir o WhatsApp já nesta mesma resposta (ver
+  // buildSellerTransferConfirmedContext, mais abaixo). Diferente da
+  // presença, não há nenhuma sequência de mídia pra ordenar depois — por
+  // isso a decisão é aplicada direto aqui, sem esperar o fim do turno.
+  // Mutação em memória do objeto `conversation` (mesmo padrão de
+  // lead.phone/lead.name após capturedLeadPhone/capturedLeadName, mais
+  // abaixo) — sem isso, o hint de contexto logo abaixo e a checagem de
+  // "confirmado, aguardando telefone" depois de capturedLeadPhone
+  // continuariam vendo o valor ANTIGO (pré-turno) até a próxima mensagem.
+  if (clinic.accountType === "STORE") {
+    const pendingSellerTransferDecision = await checkPendingSellerTransferReply({
+      sellerTransferOfferedAt: conversation.sellerTransferOfferedAt,
+      recentHistory: chatHistory.slice(-6),
+    });
+    if (pendingSellerTransferDecision) {
+      const applied = await applySellerTransferReplyDecision({
+        conversationId: conversation.id,
+        decision: pendingSellerTransferDecision,
+      });
+      if (applied) {
+        conversation.sellerTransferOfferedAt = applied.sellerTransferOfferedAt;
+        if ("sellerTransferConfirmedAt" in applied) {
+          conversation.sellerTransferConfirmedAt = applied.sellerTransferConfirmedAt;
+        }
+      }
+    }
+  }
 
   // Bug real reportado (lead "Leonardo da Silva"): a IA respondeu ao
   // retorno de um lead como se fosse o primeiro contato, ignorando uma
@@ -1721,6 +1801,11 @@ export async function handleInboundInstagramMessage(
   let capturedLeadPhone: string | undefined;
   let capturedLeadName: string | undefined;
   let capturedResultPhoto: ResultPhotoInput | undefined;
+  // Preenchido dentro de offerSellerTransfer (ferramenta, mais abaixo) —
+  // persistido depois de generateLeadReply (mesmo padrão de
+  // capturedLeadPhone/capturedLeadName), já que só sabemos que a IA fez a
+  // oferta DEPOIS que ela terminar de responder este turno.
+  let sellerTransferJustOffered = false;
 
   // Início do fôlego atual pra contar o limite de fotos de resultado (ver
   // MAX_IMAGES_PER_CONVERSATION, result-photo-message.ts) — null quando a
@@ -2006,6 +2091,16 @@ export async function handleInboundInstagramMessage(
   }
   const resultPhotoHintContext = resultPhotoHint?.context ?? null;
 
+  // Contas STORE (ver AccountType) — pede o WhatsApp quando o lead já
+  // confirmou a oferta de transferência (ver buildSellerTransferConfirmedContext,
+  // acima) e o aviso ao dono/vendedor ainda não disparou. Null em toda
+  // conta CLINIC, e também depois que o aviso já saiu (qualifiedLeadAlertSentAt)
+  // — não insiste pedindo telefone de novo numa conversa já escalada.
+  const sellerTransferConfirmedContext =
+    isStoreAccount && !conversation.qualifiedLeadAlertSentAt
+      ? buildSellerTransferConfirmedContext(Boolean(conversation.sellerTransferConfirmedAt))
+      : null;
+
   const reply = await generateLeadReply({
     // Separados (não mais concatenados numa string só) pra permitir prompt
     // caching: basePrompt é estável por clínica, dateTimeContext muda a
@@ -2033,6 +2128,7 @@ export async function handleInboundInstagramMessage(
       resultPhotoHintContext,
       attendanceConfirmedContext,
       clinicContactContext,
+      sellerTransferConfirmedContext,
     ]
       .filter(Boolean)
       .join("\n\n"),
@@ -2482,6 +2578,17 @@ export async function handleInboundInstagramMessage(
         sentResultPhotoUrls.push(photo.imageUrl);
         return { sent: true };
       },
+      // Só marca (sellerTransferJustOffered, persistido depois de
+      // generateLeadReply, mesmo padrão de capturedLeadPhone/capturedLeadName)
+      // que a IA acabou de fazer a pergunta direta de transferência —
+      // NUNCA confirma nada por si só. A confirmação de fato vem só da
+      // resposta do LEAD a essa pergunta, classificada num turno seguinte
+      // (classifySellerTransferReply) — ver o comentário grande em
+      // CLASSIFIER_SYSTEM_PROMPT_STORE, anthropic.ts.
+      async offerSellerTransfer() {
+        sellerTransferJustOffered = true;
+        return { offered: true as const };
+      },
     },
   });
   console.log(`[vexo:timing] generateLeadReply levou ${Date.now() - pipelineStartedAt}ms no total (desde o início do processamento deste evento, inclui classifyConversation)`);
@@ -2689,6 +2796,49 @@ export async function handleInboundInstagramMessage(
     // mensagem. (schedule_appointment, mais acima, já leu o telefone certo
     // pra este turno direto de capturedLeadPhone, sem depender disto.)
     lead.phone = capturedLeadPhone;
+
+    // Conta STORE, lead já tinha CONFIRMADO a oferta de transferência
+    // (sellerTransferConfirmedAt — ver o bloco de checkPendingSellerTransferReply/
+    // applySellerTransferReplyDecision, bem mais acima) e acabou de dar o
+    // WhatsApp NESTE MESMO turno — dispara o aviso ao dono/vendedor JÁ com
+    // o número, escalona pra NEEDS_HUMAN e limpa a trava de confirmação.
+    // Resposta natural da IA a este turno (reply.text, já criada como
+    // Message mais acima) segue intocada — não há mensagem fixa
+    // substituindo-a aqui, de propósito: o prompt da própria conta já
+    // instrui a IA (via sellerTransferConfirmedContext) a reagir
+    // naturalmente ao receber o telefone, sem precisar de um aviso
+    // genérico duplicado.
+    if (clinic.accountType === "STORE" && conversation.sellerTransferConfirmedAt && !conversation.qualifiedLeadAlertSentAt) {
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          status: "NEEDS_HUMAN",
+          needsHumanReason: "Lead qualificado — confirmou querer falar com o vendedor e informou o WhatsApp.",
+          sellerTransferConfirmedAt: null,
+        },
+      });
+      await sendQualifiedLeadAlert({
+        clinicId: clinic.id,
+        conversationId: conversation.id,
+        whatsappInstanceName: clinic.whatsappInstanceName,
+        ownerWhatsappNumber: clinic.ownerWhatsappNumber,
+        leadName: lead.name,
+        leadPhone: lead.phone,
+        leadIgUsername: lead.igUsername,
+        reason: "Lead confirmou interesse em receber orçamento do vendedor.",
+        recentMessages: chatHistory.slice(-8).map((turn) => ({
+          sender: turn.role === "user" ? ("LEAD" as const) : ("IA" as const),
+          content: turn.content,
+        })),
+      });
+    }
+  }
+
+  if (sellerTransferJustOffered) {
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { sellerTransferOfferedAt: new Date() },
+    });
   }
 
   if (capturedLeadName) {
@@ -2890,6 +3040,174 @@ export async function applyAttendanceReplyDecision(params: {
       conversationId: params.conversationId,
     });
   }
+}
+
+// -----------------------------------------------------------------------
+// Confirmação explícita da transferência pro vendedor/dono, contas STORE
+// (ver AccountType, offer_seller_transfer, Conversation.sellerTransferOfferedAt/
+// sellerTransferConfirmedAt) — substitui a qualificação de lead por
+// inferência de conteúdo (ambiente + sinal indireto), que tinha um furo
+// real: lead citava o ambiente e até perguntava preço, mas dizia
+// explicitamente que não queria falar com o vendedor agora, e era
+// qualificado por engano. Mesmo padrão de checkPendingAttendanceReply/
+// applyAttendanceReplyDecision acima (check ANTES de generateLeadReply,
+// decisão aplicada imediatamente — aqui não há motivo pra adiar pro fim do
+// turno, já que não existe nenhuma sequência de mídia pra ordenar depois
+// da resposta da IA).
+// -----------------------------------------------------------------------
+
+// Nenhuma oferta fica pendente pra sempre — nem "aguardando resposta"
+// (sellerTransferOfferedAt) nem "confirmado, aguardando WhatsApp"
+// (sellerTransferConfirmedAt). 24h pros dois casos (ver
+// processSellerTransferTimeouts, mais abaixo): o primeiro expira em
+// silêncio (sem disparar nada — o lead só nunca respondeu claramente); o
+// segundo dispara o aviso ao dono/vendedor mesmo assim, avisando que o
+// WhatsApp não chegou (o vendedor precisa puxar pelo Instagram).
+export const SELLER_TRANSFER_OFFER_EXPIRES_AFTER_MS = 24 * 60 * 60 * 1000;
+
+// Avalia se há uma oferta de transferência pendente de resposta (ver
+// offer_seller_transfer) e, se houver — e ainda não tiver expirado —
+// classifica a resposta mais recente do lead (classifySellerTransferReply,
+// anthropic.ts). Null sem nenhuma oferta pendente, ou com uma oferta
+// pendente mas já expirada (tratada como se não existisse mais aqui — o
+// job de timeout, abaixo, cuida de limpar o campo; nunca reclassifica uma
+// oferta velha demais pra ainda valer como resposta a ela).
+export async function checkPendingSellerTransferReply(params: {
+  sellerTransferOfferedAt: Date | null;
+  recentHistory: ChatTurn[];
+  now?: Date;
+}): Promise<SellerTransferReplyDecision | null> {
+  if (!params.sellerTransferOfferedAt) return null;
+  const now = params.now ?? new Date();
+  const ageMs = now.getTime() - params.sellerTransferOfferedAt.getTime();
+  if (ageMs > SELLER_TRANSFER_OFFER_EXPIRES_AFTER_MS) return null;
+  return classifySellerTransferReply(params.recentHistory);
+}
+
+// Aplica a decisão já calculada por checkPendingSellerTransferReply — nunca
+// reclassifica. CONFIRMA avança pro estado "confirmado, aguardando
+// WhatsApp" (sellerTransferConfirmedAt) — a IA pede o telefone neste MESMO
+// turno (ver buildSellerTransferConfirmedContext, abaixo), e o aviso ao
+// dono/vendedor só dispara quando save_lead_phone confirmar o número (ver
+// handleInboundInstagramMessage) ou, faltando isso, no timeout de 24h
+// (processSellerTransferTimeouts). RECUSA limpa a oferta sem disparar nada
+// — a conversa segue normal, sem insistir. DUVIDA não muda nada (oferta
+// continua pendente até a próxima resposta do lead ou o timeout de 24h).
+export async function applySellerTransferReplyDecision(params: {
+  conversationId: string;
+  decision: SellerTransferReplyDecision;
+}): Promise<{ sellerTransferOfferedAt: null; sellerTransferConfirmedAt: Date } | { sellerTransferOfferedAt: null } | null> {
+  if (params.decision === "CONFIRMA") {
+    const confirmedAt = new Date();
+    await prisma.conversation.update({
+      where: { id: params.conversationId },
+      data: { sellerTransferOfferedAt: null, sellerTransferConfirmedAt: confirmedAt },
+    });
+    return { sellerTransferOfferedAt: null, sellerTransferConfirmedAt: confirmedAt };
+  }
+  if (params.decision === "RECUSA") {
+    await prisma.conversation.update({
+      where: { id: params.conversationId },
+      data: { sellerTransferOfferedAt: null },
+    });
+    return { sellerTransferOfferedAt: null };
+  }
+  return null; // DUVIDA — nada a aplicar
+}
+
+// Instrução interna (nunca Clinic.aiSystemPrompt nem o prompt padrão) pra
+// avisar a IA que o lead ACABOU de confirmar (ou já tinha confirmado, num
+// turno anterior, e ainda não deu o WhatsApp) que quer ser conectado ao
+// vendedor — pede o número com DDD neste turno, sem precisar que o prompt
+// de cada conta reescreva essa instrução manualmente.
+export function buildSellerTransferConfirmedContext(awaitingPhone: boolean): string | null {
+  if (!awaitingPhone) return null;
+  return (
+    "[O lead confirmou que quer ser conectado com o vendedor/dono pra receber um orçamento. Peça o " +
+    "WhatsApp dele agora (com DDD) e chame save_lead_phone assim que ele informar — o sistema cuida do " +
+    "resto a partir daí. Se o lead já tiver dado um telefone antes nesta mesma conversa, confirme que esse " +
+    "é o número certo pra receber o contato do vendedor.]"
+  );
+}
+
+// Job do worker (ver src/worker/index.ts) — duas varreduras independentes,
+// ambas sobre o mesmo prazo de 24h (SELLER_TRANSFER_OFFER_EXPIRES_AFTER_MS):
+//   1. Ofertas "aguardando resposta" (sellerTransferOfferedAt) nunca
+//      respondidas claramente (ficaram em DUVIDA, ou o lead simplesmente
+//      nunca respondeu) — expiram em SILÊNCIO, sem disparar nada. O lead
+//      só nunca confirmou.
+//   2. Ofertas "confirmadas, aguardando WhatsApp" (sellerTransferConfirmedAt)
+//      sem telefone em 24h — dispara o aviso ao dono/vendedor MESMO ASSIM,
+//      avisando que o contato direto não chegou (o vendedor precisa puxar
+//      pelo Instagram), e escalona pra NEEDS_HUMAN. Mesma trava final
+//      (qualifiedLeadAlertSentAt) de todo outro caminho até o aviso.
+export async function processSellerTransferTimeouts(): Promise<{ expiredOffers: number; firedWithoutPhone: number }> {
+  const now = new Date();
+  const threshold = new Date(now.getTime() - SELLER_TRANSFER_OFFER_EXPIRES_AFTER_MS);
+
+  const expiredOffersResult = await prisma.conversation.updateMany({
+    where: { sellerTransferOfferedAt: { not: null, lte: threshold } },
+    data: { sellerTransferOfferedAt: null },
+  });
+
+  const pendingWithoutPhone = await prisma.conversation.findMany({
+    where: {
+      sellerTransferConfirmedAt: { not: null, lte: threshold },
+      qualifiedLeadAlertSentAt: null,
+    },
+    select: { id: true, clinicId: true, leadId: true },
+    take: 50,
+  });
+
+  let firedWithoutPhone = 0;
+  for (const conv of pendingWithoutPhone) {
+    try {
+      const [clinic, lead, recentMessages] = await Promise.all([
+        prisma.clinic.findUnique({ where: { id: conv.clinicId } }),
+        prisma.lead.findUnique({ where: { id: conv.leadId } }),
+        prisma.message.findMany({
+          where: { conversationId: conv.id },
+          orderBy: { createdAt: "desc" },
+          take: 8,
+          select: { sender: true, content: true },
+        }),
+      ]);
+      if (!clinic || !lead) continue; // defesa — nunca deveria acontecer (FKs sempre resolvem)
+
+      await sendQualifiedLeadAlert({
+        clinicId: clinic.id,
+        conversationId: conv.id,
+        whatsappInstanceName: clinic.whatsappInstanceName,
+        ownerWhatsappNumber: clinic.ownerWhatsappNumber,
+        leadName: lead.name,
+        leadPhone: lead.phone,
+        leadIgUsername: lead.igUsername,
+        reason:
+          "Lead confirmou interesse em receber orçamento do vendedor, mas não passou o WhatsApp em 24h — " +
+          "contato só pelo Instagram.",
+        recentMessages: recentMessages.reverse().map((m) => ({
+          sender: m.sender === "LEAD" ? ("LEAD" as const) : ("IA" as const),
+          content: m.content,
+        })),
+      });
+      await prisma.conversation.update({
+        where: { id: conv.id },
+        data: {
+          status: "NEEDS_HUMAN",
+          needsHumanReason: "Lead qualificado — confirmou querer falar com o vendedor (WhatsApp não chegou em 24h).",
+          sellerTransferConfirmedAt: null,
+        },
+      });
+      firedWithoutPhone++;
+    } catch (err) {
+      // Mesmo isolamento por item de processAttendanceConfirmationTimeouts
+      // (acima) — uma falha nesta conversa específica nunca pode impedir
+      // as outras do mesmo lote de serem tentadas.
+      console.error(`[vexo:seller-transfer] Falha ao disparar aviso sem telefone (conversationId=${conv.id}):`, err);
+    }
+  }
+
+  return { expiredOffers: expiredOffersResult.count, firedWithoutPhone };
 }
 
 // Sequência de confirmação de presença (vídeo institucional + cafezinho) —
