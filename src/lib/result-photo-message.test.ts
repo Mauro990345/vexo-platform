@@ -232,6 +232,12 @@ describe("buildResultPhotoHintContext", () => {
     expect(hint?.context).toContain("send_result_photo");
   });
 
+  it("usa o nome de ferramenta passado em toolName (ex.: send_catalog_photo pra contas STORE) em vez do default send_result_photo", () => {
+    const hint = buildResultPhotoHintContext(hintInput({ toolName: "send_catalog_photo" }));
+    expect(hint?.context).toContain("send_catalog_photo");
+    expect(hint?.context).not.toContain("send_result_photo");
+  });
+
   it("nunca escreve a frase que a IA vai dizer ao lead — só a instrução interna", () => {
     const hint = buildResultPhotoHintContext(hintInput());
     // O conteúdo é uma instrução pro modelo, não uma mensagem pronta —

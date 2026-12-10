@@ -1956,3 +1956,29 @@ link que já pode ter guardado/aberto) e gerar um novo, com token/URL diferentes
 - **Responsivo**: validado em 360px (Playwright, smoke test manual) — os 3 botões (com rótulo de
   2 palavras cada) quebram em 2 linhas dentro do próprio botão quando precisa, nunca estouram a
   largura do card nem geram rolagem horizontal.
+
+## Tipo de conta "Loja" (prospecção de venda, sem agendamento) — AccountType CLINIC/STORE
+
+Novo nicho de prospecção além de clínicas (móveis planejados, depois bike elétrica e iPhone — todos
+com a mesma lógica, só muda prompt/catálogo por conta). Nomes técnicos em inglês (`AccountType`:
+`CLINIC`/`STORE`), rótulo na tela é "Clínica"/"Loja". Mesmos componentes de formulário já usados no
+resto das telas de clínica (`<select>`/`<input>` com o padrão `rounded-lg border-vexo-border`), sem
+nenhum componente novo.
+
+- **Seletor "Tipo de conta"** — um `<select>` Clínica/Loja, em DOIS lugares: na criação
+  (`/crm/clinicas/nova`, acima do campo "Endereço") e editável depois em Automações > Configuração
+  (acima do campo "Endereço da clínica", mesmo formulário de `updateClinicSettings`) — decidido
+  editável (não só na criação) porque é razoável corrigir/decidir o tipo depois de já ter criado a
+  conta. Legenda abaixo do seletor explica a diferença (Clínica tem agendamento; Loja qualifica o
+  lead e transfere pro WhatsApp do dono/vendedor).
+- **Campo "WhatsApp do dono/vendedor"** — novo `<input>` em Automações > Configuração, logo abaixo
+  do "WhatsApp da clínica" já existente, mesmo estilo e mesma validação (`validateBrazilianPhone`).
+  Rótulo deixa explícito "(só conta Loja)" — o campo fica visível pra toda conta (não é condicional
+  no tipo selecionado, pra não precisar de JS no formulário só por isso), mas só é lido/usado de
+  verdade quando `accountType === "STORE"`.
+- **Aba "Fotos de resultado" → "Fotos do catálogo"** — na tela Agente de IA, o rótulo da aba e o
+  texto de ajuda acima do formulário de fotos mudam condicionalmente quando `accountType === "STORE"`
+  (sem mudar nenhum campo do formulário em si — a seleção de gênero continua existindo, só deixa de
+  ser mencionada no texto de ajuda da Loja, já que `send_catalog_photo` nunca filtra por gênero).
+- Nenhuma cor, tamanho ou espaçamento novo — tudo reaproveita classes Tailwind já usadas nas linhas
+  vizinhas de cada formulário (`text-xs text-vexo-muted`, `rounded-lg border-vexo-border`, etc.).

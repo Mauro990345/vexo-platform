@@ -51,9 +51,27 @@ model Clinic {
   pilotStartedAt DateTime?
   pilotEndsAt    DateTime?
 
+  // Tipo de conta — CLINIC (clínica, com agendamento) ou STORE (loja,
+  // prospecção de venda sem agendamento — móveis planejados, bike elétrica,
+  // iPhone etc.). Default CLINIC preserva o comportamento de toda conta já
+  // existente sem precisar tocar em nenhuma delas. Nomes técnicos em
+  // inglês; rótulo na tela é "Clínica"/"Loja" (ver AccountTypeField,
+  // automacoes/page.tsx). Controla quais ferramentas a IA pode chamar (ver
+  // TOOL_DEFINITIONS_CLINIC/TOOL_DEFINITIONS_STORE, anthropic.ts) e qual
+  // classificador de "precisa de humano" é usado (classifyConversation).
+  accountType AccountType @default(CLINIC)
+
   // Contato para escalonamento humano e resumo semanal
   notifyWhatsappNumber String? // Mauro/secretária desta clínica
   clientWhatsappNumber String? // número da clínica p/ resumo semanal E link direto pro lead (ver clinicContactContext, conversation-pipeline.ts)
+
+  // WhatsApp do dono/vendedor de uma conta STORE — recebe o aviso automático
+  // quando a IA qualifica um lead (ver formatQualifiedLeadAlert,
+  // Conversation.qualifiedLeadAlertSentAt). Separado de clientWhatsappNumber
+  // de propósito: aquele é só pra confirmação de agendamento/link direto ao
+  // lead, nunca recebe aviso de lead qualificado. Não lido/usado por contas
+  // CLINIC.
+  ownerWhatsappNumber String?
 
   // Interruptores por clínica (padrão desligado) — parte do enxugamento do
   // atendimento humano: liga/desliga o aviso à secretária
@@ -584,6 +602,14 @@ enum Gender {
   FEMALE
 }
 
+// Ver Clinic.accountType — "CLINIC" tem agendamento, "STORE" é prospecção
+// de venda (a IA qualifica o lead e transfere pro WhatsApp do dono/vendedor,
+// sem agenda nenhuma).
+enum AccountType {
+  CLINIC
+  STORE
+}
+
 model Lead {
   id       String @id @default(cuid())
   clinicId String
@@ -719,6 +745,13 @@ model Conversation {
   // mesmo quando o lead pede humano de novo de verdade pouco tempo depois
   // — nesse caso a IA só responde normalmente, sem cartão novo.
   clinicContactCardSentAt DateTime?
+
+  // Trava de "uma vez só" do aviso de lead qualificado em contas STORE (ver
+  // formatQualifiedLeadAlert, handleInboundInstagramMessage em
+  // conversation-pipeline.ts) — marcado junto com o envio do WhatsApp pro
+  // dono/vendedor (Clinic.ownerWhatsappNumber), nunca lido/escrito em
+  // contas CLINIC.
+  qualifiedLeadAlertSentAt DateTime?
 
   // Diagnóstico POR CONVERSA da última vez que o classificador do gatilho
   // SILENCE (classifyConversation, chamado por processSilentConversations

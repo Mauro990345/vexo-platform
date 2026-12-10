@@ -57,6 +57,7 @@ export default async function ClinicAiAgentPage({ params }: { params: { id: stri
   ]);
   if (!clinic) notFound();
 
+  const isStoreAccount = clinic.accountType === "STORE";
   const adaptiveDelayEnabled = aiSettings?.adaptiveDelayEnabled ?? true;
   const windowDays = followUpSettings?.windowDays?.length ? followUpSettings.windowDays : [1, 2, 3, 4, 5];
   const windowStart = minutesToTime(followUpSettings?.windowStartMinute ?? 8 * 60);
@@ -196,16 +197,14 @@ export default async function ClinicAiAgentPage({ params }: { params: { id: stri
           },
           {
             id: "fotos",
-            label: "Fotos de resultado",
+            label: isStoreAccount ? "Fotos do catálogo" : "Fotos de resultado",
             icon: <ImageIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />,
             content: (
               <section>
                 <p className="text-xs text-vexo-muted">
-                  Fotos por procedimento, marcadas por categoria/tag. A IA busca a foto da categoria
-                  mais próxima do que o lead demonstrou interesse e anexa na resposta — no máximo 2
-                  por conversa, nunca repetindo a mesma foto, e nunca na primeira mensagem de um lead
-                  novo. A foto só é enviada quando o gênero dela bate com o gênero do lead (cadastrado
-                  na conversa) — sem essa informação dos dois lados, nenhuma foto é enviada.
+                  {isStoreAccount
+                    ? "Fotos do catálogo (produto/ambiente), marcadas por categoria/tag. A IA busca a foto da categoria mais próxima do que o lead demonstrou interesse e anexa na resposta — no máximo 2 por conversa, nunca repetindo a mesma foto, e nunca na primeira mensagem de um lead novo. Sem filtro de gênero (campo abaixo pode ficar em branco)."
+                    : "Fotos por procedimento, marcadas por categoria/tag. A IA busca a foto da categoria mais próxima do que o lead demonstrou interesse e anexa na resposta — no máximo 2 por conversa, nunca repetindo a mesma foto, e nunca na primeira mensagem de um lead novo. A foto só é enviada quando o gênero dela bate com o gênero do lead (cadastrado na conversa) — sem essa informação dos dois lados, nenhuma foto é enviada."}
                 </p>
 
                 <div className="mt-5 space-y-2.5">

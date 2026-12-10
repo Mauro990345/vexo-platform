@@ -8,6 +8,7 @@ import {
   sendWhatsappMessage,
   isInstanceNotFoundResponse,
   EvolutionInstanceNotFoundError,
+  formatQualifiedLeadAlert,
 } from "./whatsapp";
 
 describe("normalizeBrazilianWhatsappNumber", () => {
@@ -235,6 +236,68 @@ describe("applyReminderTemplate", () => {
     });
     expect(result).toBe("Oi! Passando para lembrar.");
     expect(result).not.toMatch(/\{\{/);
+  });
+});
+
+// Aviso ao dono/vendedor de uma conta STORE (ver AccountType) quando a IA
+// qualifica um lead — mecanismo NOVO, independente de formatEscalationAlert
+// (sem call site, não reativada). Pedido explícito: resumo SIMPLES, últimas
+// mensagens BRUTAS, sem síntese gerada por IA — por isso este teste só
+// confere concatenação/formatação, nunca nenhuma chamada de LLM.
+describe("formatQualifiedLeadAlert", () => {
+  it("monta contato por telefone (prioridade sobre @ do Instagram) e lista as mensagens recentes cruas, na ordem recebida", () => {
+    const text = formatQualifiedLeadAlert({
+      leadName: "Maria",
+      leadPhone: "+5511999999999",
+      leadIgUsername: "maria.ig",
+      reason: "ambiente específico + pediu preço",
+      recentMessages: [
+        { sender: "LEAD", content: "quero um guarda-roupa pro quarto" },
+        { sender: "IA", content: "Legal! Qual o tamanho do ambiente?" },
+        { sender: "LEAD", content: "uns 3 metros, precisa pra semana que vem, quanto fica?" },
+      ],
+    });
+
+    expect(text).toContain("*VEXO — lead qualificado*");
+    expect(text).toContain("Lead: Maria");
+    expect(text).toContain("Contato: +5511999999999");
+    expect(text).not.toContain("@maria.ig");
+    expect(text).toContain("Motivo: ambiente específico + pediu preço");
+
+    const leadLineIndex = text.indexOf("Lead: quero um guarda-roupa pro quarto");
+    const iaLineIndex = text.indexOf("IA: Legal! Qual o tamanho do ambiente?");
+    const secondLeadLineIndex = text.indexOf("Lead: uns 3 metros, precisa pra semana que vem, quanto fica?");
+    expect(leadLineIndex).toBeGreaterThan(-1);
+    expect(iaLineIndex).toBeGreaterThan(leadLineIndex);
+    expect(secondLeadLineIndex).toBeGreaterThan(iaLineIndex);
+  });
+
+  it("cai pro @ do Instagram quando não há telefone, e pra 'não informado' quando não há nenhum dos dois", () => {
+    const withIg = formatQualifiedLeadAlert({
+      leadName: null,
+      leadPhone: null,
+      leadIgUsername: "joao.ig",
+      recentMessages: [],
+    });
+    expect(withIg).toContain("Contato: @joao.ig (Instagram)");
+    expect(withIg).toContain("Lead: não informado");
+
+    const withNeither = formatQualifiedLeadAlert({
+      leadName: null,
+      leadPhone: null,
+      leadIgUsername: null,
+      recentMessages: [],
+    });
+    expect(withNeither).toContain("Contato: não informado");
+  });
+
+  it("omite a linha de Motivo quando reason não é informado", () => {
+    const text = formatQualifiedLeadAlert({
+      leadName: "João",
+      leadPhone: "+5511988888888",
+      recentMessages: [],
+    });
+    expect(text).not.toContain("Motivo:");
   });
 });
 
