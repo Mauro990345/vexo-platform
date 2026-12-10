@@ -753,6 +753,26 @@ model Conversation {
   // contas CLINIC.
   qualifiedLeadAlertSentAt DateTime?
 
+  // Fluxo de confirmação explícita da transferência pro vendedor, contas
+  // STORE (ver offer_seller_transfer, classifySellerTransferReply,
+  // conversation-pipeline.ts) — substitui a inferência de qualificação
+  // pelo conteúdo da conversa (furo real: lead citava o ambiente e até
+  // perguntava preço, mas dizia explicitamente que não queria falar com o
+  // vendedor agora, e era qualificado por engano).
+  //
+  // sellerTransferOfferedAt: setado quando a IA pergunta diretamente ao
+  // lead se quer ser conectado ("oferta pendente, aguardando resposta").
+  // Limpo (null) quando a resposta é classificada como RECUSA/expira (24h,
+  // ver processSellerTransferTimeouts) ou quando avança pra confirmado
+  // (abaixo) — nunca os dois setados ao mesmo tempo.
+  sellerTransferOfferedAt DateTime?
+  // sellerTransferConfirmedAt: setado quando o lead CONFIRMA a oferta
+  // acima — "confirmado, aguardando o WhatsApp". A partir daqui a IA pede
+  // o WhatsApp; quando save_lead_phone roda OU se passarem 24h sem o
+  // telefone, o aviso ao dono/vendedor dispara (com ou sem o número) e
+  // este campo é limpo — mesma trava final de qualifiedLeadAlertSentAt.
+  sellerTransferConfirmedAt DateTime?
+
   // Diagnóstico POR CONVERSA da última vez que o classificador do gatilho
   // SILENCE (classifyConversation, chamado por processSilentConversations
   // em follow-up.ts) avaliou esta conversa — bug real reportado: uma

@@ -23,8 +23,13 @@ const appointmentCreateMock = vi.fn();
 const appointmentUpdateMock = vi.fn();
 const clinicFindUniqueMock = vi.fn();
 const conversationFindUniqueMock = vi.fn();
+const conversationFindManyMock = vi.fn();
+const conversationUpdateMock = vi.fn();
+const conversationUpdateManyMock = vi.fn();
+const leadFindUniqueMock = vi.fn();
 const messageCreateMock = vi.fn();
 const messageFindFirstMock = vi.fn();
+const messageFindManyMock = vi.fn();
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     appointment: {
@@ -36,18 +41,27 @@ vi.mock("@/lib/prisma", () => ({
       update: (...args: unknown[]) => appointmentUpdateMock(...args),
     },
     clinic: { findUnique: (...args: unknown[]) => clinicFindUniqueMock(...args) },
-    conversation: { findUnique: (...args: unknown[]) => conversationFindUniqueMock(...args) },
+    conversation: {
+      findUnique: (...args: unknown[]) => conversationFindUniqueMock(...args),
+      findMany: (...args: unknown[]) => conversationFindManyMock(...args),
+      update: (...args: unknown[]) => conversationUpdateMock(...args),
+      updateMany: (...args: unknown[]) => conversationUpdateManyMock(...args),
+    },
+    lead: { findUnique: (...args: unknown[]) => leadFindUniqueMock(...args) },
     message: {
       create: (...args: unknown[]) => messageCreateMock(...args),
       findFirst: (...args: unknown[]) => messageFindFirstMock(...args),
+      findMany: (...args: unknown[]) => messageFindManyMock(...args),
     },
     $transaction: (ops: unknown[]) => Promise.all(ops),
   },
 }));
 
 const classifyAttendanceReplyMock = vi.fn();
+const classifySellerTransferReplyMock = vi.fn();
 vi.mock("@/lib/anthropic", () => ({
   classifyAttendanceReply: (...args: unknown[]) => classifyAttendanceReplyMock(...args),
+  classifySellerTransferReply: (...args: unknown[]) => classifySellerTransferReplyMock(...args),
 }));
 vi.mock("@/lib/conversation-context", () => ({}));
 vi.mock("@/lib/instagram", () => ({}));
@@ -59,6 +73,7 @@ vi.mock("@/lib/default-prompt", () => ({}));
 // buildCalendarEventDescription (testada abaixo) — importActual mantém a
 // implementação real (pura, sem I/O) em vez de `{}`, que faria
 // buildCalendarEventDescription quebrar ao chamar uma função inexistente.
+const sendWhatsappMessageMock = vi.fn();
 vi.mock("@/lib/whatsapp", async () => {
   const actual = await vi.importActual<typeof import("@/lib/whatsapp")>("@/lib/whatsapp");
   return {
@@ -71,6 +86,12 @@ vi.mock("@/lib/whatsapp", async () => {
     // buildInstagramConfirmationCardSubtitle, testada abaixo.
     formatDateTimeLabel: actual.formatDateTimeLabel,
     formatAppointmentConfirmationMessage: actual.formatAppointmentConfirmationMessage,
+    // formatQualifiedLeadAlert é pura (sem I/O) e usada de verdade por
+    // processSellerTransferTimeouts, testada abaixo (sendQualifiedLeadAlert
+    // monta o texto de verdade). sendWhatsappMessage faz I/O de rede —
+    // mockada, nunca chama a Evolution API de verdade num teste.
+    formatQualifiedLeadAlert: actual.formatQualifiedLeadAlert,
+    sendWhatsappMessage: (...args: unknown[]) => sendWhatsappMessageMock(...args),
   };
 });
 const getFollowUpWindowSettingsMock = vi.fn();
@@ -105,6 +126,11 @@ import {
   attendanceItemContent,
   shouldSuppressAiFarewell,
   buildAttendanceConfirmedContext,
+  checkPendingSellerTransferReply,
+  applySellerTransferReplyDecision,
+  buildSellerTransferConfirmedContext,
+  processSellerTransferTimeouts,
+  SELLER_TRANSFER_OFFER_EXPIRES_AFTER_MS,
 } from "@/lib/conversation-pipeline";
 
 // Bug real corrigido (ver comentário grande em buildAvailabilityCheck):
@@ -1442,6 +1468,201 @@ describe("processAttendanceConfirmationTimeouts", () => {
 
     expect(result).toEqual({ fired: 1 }); // só o "good" disparou
     expect(messageCreateMock).toHaveBeenCalledTimes(1); // só a apresentação do "good"
+  });
+});
+
+// Confirmação explícita da transferência pro vendedor, contas STORE — ver
+// AccountType, offer_seller_transfer. Substitui a qualificação de lead por
+// inferência de conteúdo (furo real: lead citava o ambiente e até
+// perguntava preço, mas dizia explicitamente que não queria falar com o
+// vendedor agora, e era qualificado por engano).
+describe("checkPendingSellerTransferReply", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("sem oferta pendente (sellerTransferOfferedAt null): nem chama o classificador, devolve null", async () => {
+    const result = await checkPendingSellerTransferReply({
+      sellerTransferOfferedAt: null,
+      recentHistory: [{ role: "user", content: "oi" }],
+    });
+
+    expect(result).toBeNull();
+    expect(classifySellerTransferReplyMock).not.toHaveBeenCalled();
+  });
+
+  it("oferta pendente, dentro do prazo de 24h: classifica a resposta mais recente", async () => {
+    classifySellerTransferReplyMock.mockResolvedValue("CONFIRMA");
+    const offeredAt = new Date("2026-10-05T12:00:00.000Z");
+    const now = new Date(offeredAt.getTime() + 60 * 60 * 1000); // 1h depois
+
+    const result = await checkPendingSellerTransferReply({
+      sellerTransferOfferedAt: offeredAt,
+      recentHistory: [{ role: "user", content: "sim, pode passar" }],
+      now,
+    });
+
+    expect(result).toBe("CONFIRMA");
+    expect(classifySellerTransferReplyMock).toHaveBeenCalledWith([{ role: "user", content: "sim, pode passar" }]);
+  });
+
+  it("oferta pendente, mas já passou das 24h: trata como se não existisse mais (não chama o classificador, devolve null)", async () => {
+    const offeredAt = new Date("2026-10-05T12:00:00.000Z");
+    const now = new Date(offeredAt.getTime() + SELLER_TRANSFER_OFFER_EXPIRES_AFTER_MS + 1000); // 24h e 1s depois
+
+    const result = await checkPendingSellerTransferReply({
+      sellerTransferOfferedAt: offeredAt,
+      recentHistory: [{ role: "user", content: "sim, pode passar" }],
+      now,
+    });
+
+    expect(result).toBeNull();
+    expect(classifySellerTransferReplyMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("applySellerTransferReplyDecision", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("CONFIRMA: avança pro estado confirmado (aguardando WhatsApp) e limpa a oferta pendente", async () => {
+    const result = await applySellerTransferReplyDecision({ conversationId: "conv-1", decision: "CONFIRMA" });
+
+    expect(result).toEqual({ sellerTransferOfferedAt: null, sellerTransferConfirmedAt: expect.any(Date) });
+    expect(conversationUpdateMock).toHaveBeenCalledWith({
+      where: { id: "conv-1" },
+      data: { sellerTransferOfferedAt: null, sellerTransferConfirmedAt: expect.any(Date) },
+    });
+  });
+
+  it("RECUSA: limpa a oferta pendente, sem disparar nada — a conversa segue normal", async () => {
+    const result = await applySellerTransferReplyDecision({ conversationId: "conv-1", decision: "RECUSA" });
+
+    expect(result).toEqual({ sellerTransferOfferedAt: null });
+    expect(conversationUpdateMock).toHaveBeenCalledWith({
+      where: { id: "conv-1" },
+      data: { sellerTransferOfferedAt: null },
+    });
+  });
+
+  it("DUVIDA: não muda nada no banco — a oferta continua pendente até a próxima resposta ou o timeout de 24h", async () => {
+    const result = await applySellerTransferReplyDecision({ conversationId: "conv-1", decision: "DUVIDA" });
+
+    expect(result).toBeNull();
+    expect(conversationUpdateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("buildSellerTransferConfirmedContext", () => {
+  it("aguardando telefone (awaitingPhone=true): instrui a IA a pedir o WhatsApp com DDD", () => {
+    const context = buildSellerTransferConfirmedContext(true);
+    expect(context).toContain("WhatsApp");
+    expect(context).toContain("save_lead_phone");
+  });
+
+  it("sem nada pendente (awaitingPhone=false): null — nunca planta a instrução fora de hora", () => {
+    expect(buildSellerTransferConfirmedContext(false)).toBeNull();
+  });
+});
+
+describe("processSellerTransferTimeouts", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    conversationUpdateManyMock.mockResolvedValue({ count: 0 });
+    conversationFindManyMock.mockResolvedValue([]);
+  });
+
+  it("sem nenhuma conversa pendente: não dispara nada", async () => {
+    const result = await processSellerTransferTimeouts();
+
+    expect(result).toEqual({ expiredOffers: 0, firedWithoutPhone: 0 });
+    expect(sendWhatsappMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("ofertas 'aguardando resposta' vencidas (24h, nunca respondidas claramente): expiram em silêncio, sem disparar nenhum aviso", async () => {
+    conversationUpdateManyMock.mockResolvedValue({ count: 3 });
+
+    const result = await processSellerTransferTimeouts();
+
+    expect(result.expiredOffers).toBe(3);
+    expect(conversationUpdateManyMock).toHaveBeenCalledWith({
+      where: { sellerTransferOfferedAt: { not: null, lte: expect.any(Date) } },
+      data: { sellerTransferOfferedAt: null },
+    });
+    expect(sendWhatsappMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("confirmado há mais de 24h sem telefone: dispara o aviso ao dono/vendedor mesmo assim, escalona pra NEEDS_HUMAN e limpa a trava", async () => {
+    conversationFindManyMock.mockResolvedValue([{ id: "conv-1", clinicId: "clinic-1", leadId: "lead-1" }]);
+    clinicFindUniqueMock.mockResolvedValue({
+      id: "clinic-1",
+      whatsappInstanceName: "clinica-demo",
+      ownerWhatsappNumber: "+55 11 99999-8888",
+    });
+    leadFindUniqueMock.mockResolvedValue({ name: "Maria", phone: null, igUsername: "maria.ig" });
+    messageFindManyMock.mockResolvedValue([
+      { sender: "LEAD", content: "quero o guarda-roupa pro quarto" },
+      { sender: "AI", content: "Legal! Quer que eu te passe pro vendedor?" },
+      { sender: "LEAD", content: "sim, pode passar" },
+    ]);
+
+    const result = await processSellerTransferTimeouts();
+
+    expect(result.firedWithoutPhone).toBe(1);
+    expect(sendWhatsappMessageMock).toHaveBeenCalledTimes(1);
+    const [instanceName, phoneE164, text] = sendWhatsappMessageMock.mock.calls[0]!;
+    expect(instanceName).toBe("clinica-demo");
+    expect(phoneE164).toBe("5511999998888");
+    expect(text).toContain("@maria.ig");
+    expect(text).toContain("não passou o WhatsApp em 24h");
+    expect(conversationUpdateMock).toHaveBeenCalledWith({
+      where: { id: "conv-1" },
+      data: {
+        status: "NEEDS_HUMAN",
+        needsHumanReason: expect.stringContaining("WhatsApp não chegou"),
+        sellerTransferConfirmedAt: null,
+      },
+    });
+  });
+
+  it("sem instância WhatsApp/número do dono configurado: não envia o WhatsApp, mas ainda escalona pra NEEDS_HUMAN (mesmo padrão do caminho de pedido explícito — o card 'Humano' no CRM não depende do aviso automático)", async () => {
+    conversationFindManyMock.mockResolvedValue([{ id: "conv-1", clinicId: "clinic-1", leadId: "lead-1" }]);
+    clinicFindUniqueMock.mockResolvedValue({ id: "clinic-1", whatsappInstanceName: null, ownerWhatsappNumber: null });
+    leadFindUniqueMock.mockResolvedValue({ name: "Maria", phone: null, igUsername: "maria.ig" });
+    messageFindManyMock.mockResolvedValue([]);
+
+    const result = await processSellerTransferTimeouts();
+
+    expect(result.firedWithoutPhone).toBe(1);
+    expect(sendWhatsappMessageMock).not.toHaveBeenCalled();
+    expect(conversationUpdateMock).toHaveBeenCalledWith({
+      where: { id: "conv-1" },
+      data: {
+        status: "NEEDS_HUMAN",
+        needsHumanReason: expect.stringContaining("WhatsApp não chegou"),
+        sellerTransferConfirmedAt: null,
+      },
+    });
+  });
+
+  it("falha numa conversa do lote não impede as outras de serem tentadas", async () => {
+    conversationFindManyMock.mockResolvedValue([
+      { id: "conv-bad", clinicId: "clinic-bad", leadId: "lead-bad" },
+      { id: "conv-good", clinicId: "clinic-good", leadId: "lead-good" },
+    ]);
+    clinicFindUniqueMock.mockImplementation(({ where }: { where: { id: string } }) =>
+      where.id === "clinic-bad"
+        ? Promise.reject(new Error("falha de banco simulada"))
+        : Promise.resolve({ id: "clinic-good", whatsappInstanceName: "loja-demo", ownerWhatsappNumber: "+5511999998888" })
+    );
+    leadFindUniqueMock.mockResolvedValue({ name: "João", phone: null, igUsername: "joao.ig" });
+    messageFindManyMock.mockResolvedValue([]);
+
+    const result = await processSellerTransferTimeouts();
+
+    expect(result.firedWithoutPhone).toBe(1); // só o "good" disparou
+    expect(sendWhatsappMessageMock).toHaveBeenCalledTimes(1);
   });
 });
 

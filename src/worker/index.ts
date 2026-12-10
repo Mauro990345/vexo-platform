@@ -8,7 +8,7 @@ import { syncAllGoogleCalendars } from "@/lib/google-calendar-sync";
 import { backfillLeadInstagramUsernames } from "@/lib/lead-username-backfill";
 import { refreshLeadProfilePictures } from "@/lib/lead-profile-picture-backfill";
 import { refreshClinicProfilePictures } from "@/lib/clinic-profile-picture-backfill";
-import { processAttendanceConfirmationTimeouts } from "@/lib/conversation-pipeline";
+import { processAttendanceConfirmationTimeouts, processSellerTransferTimeouts } from "@/lib/conversation-pipeline";
 import { refreshAllInstagramTokens } from "@/lib/instagram-token-refresh";
 
 // Worker de background do VEXO — processo separado (serviço próprio no
@@ -29,6 +29,7 @@ const USERNAME_BACKFILL_INTERVAL_MS = 10 * 60 * 1000;
 const PROFILE_PICTURE_BACKFILL_INTERVAL_MS = 10 * 60 * 1000;
 const CLINIC_PROFILE_PICTURE_BACKFILL_INTERVAL_MS = 10 * 60 * 1000;
 const ATTENDANCE_CONFIRMATION_TIMEOUT_INTERVAL_MS = 3 * 60 * 1000;
+const SELLER_TRANSFER_TIMEOUT_INTERVAL_MS = 30 * 60 * 1000;
 const CLINIC_REPORTS_INTERVAL_MS = 15 * 60 * 1000;
 const INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -123,6 +124,18 @@ cron.schedule("*/5 * * * *", () => runSafely("syncGoogleCalendars", syncAllGoogl
 cron.schedule(
   "*/3 * * * *",
   () => runSafely("processAttendanceConfirmationTimeouts", processAttendanceConfirmationTimeouts, ATTENDANCE_CONFIRMATION_TIMEOUT_INTERVAL_MS)
+);
+
+// Timeouts de 24h do fluxo de confirmação de transferência pro vendedor,
+// contas STORE (ver AccountType, offer_seller_transfer,
+// processSellerTransferTimeouts, conversation-pipeline.ts) — expira ofertas
+// nunca respondidas claramente (em silêncio) e dispara o aviso ao
+// dono/vendedor mesmo sem WhatsApp quando o lead confirmou mas nunca deu o
+// número. Prazo em HORAS (24h), não minutos — a cada 30 minutos (mesma
+// cadência do follow-up) já dá precisão de sobra sobre esse alvo.
+cron.schedule(
+  "*/30 * * * *",
+  () => runSafely("processSellerTransferTimeouts", processSellerTransferTimeouts, SELLER_TRANSFER_TIMEOUT_INTERVAL_MS)
 );
 
 // Relatório de resultados (quinzenal/mensal, ver DESIGN.md e
