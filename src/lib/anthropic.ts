@@ -93,8 +93,47 @@ Responda SOMENTE com um JSON no formato:
                                  // preencha, mesmo quando suggestedFollowUp=false
 }`;
 
+// Variante de CLASSIFIER_SYSTEM_PROMPT (acima) pra contas STORE (ver
+// AccountType, Clinic.accountType) — lojas de prospecção (móveis
+// planejados, bike elétrica, iPhone etc.), sem agendamento. O conceito
+// "needsHuman" é reaproveitado pra representar "lead qualificado,
+// transfere pro vendedor" (ver o bloco needsHuman em
+// handleInboundInstagramMessage, conversation-pipeline.ts, que dispara o
+// aviso por WhatsApp ao dono/vendedor quando a conta é STORE). De
+// propósito GENÉRICO, sem vocabulário de nenhum nicho específico — o
+// vocabulário/catálogo de cada nicho já entra pela própria conversa via
+// Clinic.aiSystemPrompt, não precisa duplicar aqui (ver pedido do
+// usuário: "o que muda por nicho é só conteúdo/configuração").
+const CLASSIFIER_SYSTEM_PROMPT_STORE = `Você analisa uma conversa de social selling (Instagram) entre um lead e uma
+IA representando uma loja. Sua função é puramente de bastidor: classificar o estado da conversa, nunca
+responder ao lead.
+
+Responda SOMENTE com um JSON no formato:
+{
+  "needsHuman": boolean,       // true se o lead estiver QUALIFICADO pra transferir pro vendedor: mencionou um
+                                 // ambiente/produto/necessidade ESPECÍFICO (não uma pergunta genérica/de
+                                 // listagem) E deu pelo menos um sinal claro de intenção de compra — prazo
+                                 // ("preciso pra semana que vem", "é urgente"), pediu preço/orçamento
+                                 // específico, ou se ofereceu a mandar foto/medida do ambiente. Também true
+                                 // se o lead pedir EXPLICITAMENTE pra falar com um humano/vendedor, ou se a
+                                 // mensagem for hostil/abusiva. Sinal genérico sem nenhum dos dois elementos
+                                 // (ambiente específico + intenção) NÃO qualifica ainda — continue
+                                 // conversando normalmente.
+  "needsHumanReason": string,   // curto motivo, vazio se needsHuman=false
+  "summary": string,            // resumo de 1-2 frases do estado atual da conversa
+  "suggestedFollowUp": boolean, // PADRÃO: true. Mesma regra de silêncio de uma clínica: silêncio do lead
+                                 // nunca é sinal de desinteresse por si só. Só marque false quando o PRÓPRIO
+                                 // LEAD deixou um sinal negativo EXPLÍCITO e inequívoco (disse que não tem
+                                 // interesse, pediu pra parar de mandar mensagem, recusou de forma clara, ou
+                                 // foi hostil).
+  "suggestedFollowUpReason": string // curto motivo da decisão de suggestedFollowUp acima — quando false,
+                                 // deve citar a mensagem/trecho específico do lead que conta como sinal
+                                 // negativo explícito; SEMPRE preencha, mesmo quando suggestedFollowUp=false
+}`;
+
 export async function classifyConversation(
   history: ChatTurn[],
+  accountType: "CLINIC" | "STORE" = "CLINIC",
   provider: LLMProvider = getLLMProvider()
 ): Promise<ConversationSignal> {
   const transcript = history
@@ -104,7 +143,7 @@ export async function classifyConversation(
   const response = await provider.complete({
     tier: "backstage",
     maxTokens: 400,
-    systemPrompt: CLASSIFIER_SYSTEM_PROMPT,
+    systemPrompt: accountType === "STORE" ? CLASSIFIER_SYSTEM_PROMPT_STORE : CLASSIFIER_SYSTEM_PROMPT,
     userMessage: transcript || "(sem mensagens ainda)",
   });
 
@@ -316,6 +355,13 @@ export type AgentTools = {
   // result-photo-message.ts, e o uso dela em sendResultPhoto,
   // conversation-pipeline.ts.
   sendResultPhoto: (args: { category: string }) => Promise<{ sent: true } | { error: string }>;
+  // Equivalente a sendResultPhoto, mas pra contas STORE (ver AccountType) —
+  // reaproveita o MESMO mecanismo (ResultPhoto/canSendResultPhoto/
+  // findBestResultPhotoMatch), sem o filtro de gênero (que não faz
+  // sentido pra catálogo de produto — ver o handler em
+  // conversation-pipeline.ts). Opcional: só TOOL_DEFINITIONS_STORE expõe
+  // essa ferramenta pro modelo, então só as contas STORE chegam a chamá-la.
+  sendCatalogPhoto?: (args: { category: string }) => Promise<{ sent: true } | { error: string }>;
 };
 
 // Definições de ferramenta em JSON Schema puro (ToolDefinition, neutro de
@@ -323,7 +369,41 @@ export type AgentTools = {
 // que sua própria API espera (ex: AnthropicProvider mapeia inputSchema ->
 // input_schema). Isso é lógica de negócio do VEXO (nomes, descrições e
 // parâmetros das ferramentas), por isso mora aqui, não em src/lib/llm/.
-const TOOL_DEFINITIONS: ToolDefinition[] = [
+const SEND_RESULT_PHOTO_DEFINITION: ToolDefinition = {
+  name: "send_result_photo",
+  description:
+    "Envia uma foto de resultado (antes/depois) de um procedimento específico, quando o lead demonstrar interesse claro naquele procedimento durante a conversa. Use a categoria mais próxima do procedimento mencionado (ex: 'botox', 'preenchimento labial', 'harmonização facial') — o casamento é tolerante (sinônimos, minúsculas/acento não importam), não precisa ser a palavra exata cadastrada. Se a categoria não bater com nenhuma cadastrada, o erro devolvido lista as categorias que existem de verdade nesta clínica — chame de novo com uma delas se fizer sentido, ou siga sem foto se nenhuma servir. NUNCA chame na primeira mensagem de um lead novo — espere ele demonstrar interesse primeiro. No máximo 2 fotos por conversa, nunca duas no mesmo turno, e nunca repita a mesma foto já enviada — o sistema aplica esses limites sozinho e devolve um erro explicando o motivo quando algum deles for violado; nesse caso, siga a conversa normalmente sem foto.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      category: { type: "string", description: "Categoria/procedimento mencionado pelo lead (ex: 'botox')." },
+    },
+    required: ["category"],
+  },
+};
+
+// Equivalente a SEND_RESULT_PHOTO_DEFINITION pra contas STORE — mesmo
+// mecanismo de catálogo (ResultPhoto), descrição reescrita pra "foto do
+// produto/catálogo" em vez de "resultado de procedimento" (sem o filtro de
+// gênero, que não existe pra leads de loja — ver sendCatalogPhoto,
+// conversation-pipeline.ts).
+const SEND_CATALOG_PHOTO_DEFINITION: ToolDefinition = {
+  name: "send_catalog_photo",
+  description:
+    "Envia uma foto do catálogo (produto/ambiente) na categoria mais próxima do que o lead demonstrou interesse durante a conversa. Use a categoria mais próxima mencionada pelo lead — o casamento é tolerante (sinônimos, minúsculas/acento não importam), não precisa ser a palavra exata cadastrada. Se a categoria não bater com nenhuma cadastrada, o erro devolvido lista as categorias que existem de verdade nesta conta — chame de novo com uma delas se fizer sentido, ou siga sem foto se nenhuma servir. NUNCA chame na primeira mensagem de um lead novo — espere ele demonstrar interesse primeiro. No máximo 2 fotos por conversa, nunca duas no mesmo turno, e nunca repita a mesma foto já enviada — o sistema aplica esses limites sozinho e devolve um erro explicando o motivo quando algum deles for violado; nesse caso, siga a conversa normalmente sem foto.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      category: { type: "string", description: "Categoria/produto/ambiente mencionado pelo lead." },
+    },
+    required: ["category"],
+  },
+};
+
+// Ferramentas disponíveis pra uma conta CLINIC (comportamento de hoje,
+// sem mudança nenhuma) — ver TOOL_DEFINITIONS_STORE abaixo pra contas de
+// prospecção (sem agendamento).
+export const TOOL_DEFINITIONS_CLINIC: ToolDefinition[] = [
   {
     name: "check_availability",
     description:
@@ -431,18 +511,38 @@ const TOOL_DEFINITIONS: ToolDefinition[] = [
       "schedule_appointment) se não tiver certeza do horário atual.",
     inputSchema: { type: "object", properties: {}, required: [] },
   },
+  SEND_RESULT_PHOTO_DEFINITION,
+];
+
+// Ferramentas disponíveis pra uma conta STORE — sem nenhuma ferramenta de
+// agenda (lojas de prospecção não têm agendamento): só captura de dado do
+// lead (nome/WhatsApp) e envio de foto do catálogo.
+export const TOOL_DEFINITIONS_STORE: ToolDefinition[] = [
   {
-    name: "send_result_photo",
+    name: "save_lead_phone",
     description:
-      "Envia uma foto de resultado (antes/depois) de um procedimento específico, quando o lead demonstrar interesse claro naquele procedimento durante a conversa. Use a categoria mais próxima do procedimento mencionado (ex: 'botox', 'preenchimento labial', 'harmonização facial') — o casamento é tolerante (sinônimos, minúsculas/acento não importam), não precisa ser a palavra exata cadastrada. Se a categoria não bater com nenhuma cadastrada, o erro devolvido lista as categorias que existem de verdade nesta clínica — chame de novo com uma delas se fizer sentido, ou siga sem foto se nenhuma servir. NUNCA chame na primeira mensagem de um lead novo — espere ele demonstrar interesse primeiro. No máximo 2 fotos por conversa, nunca duas no mesmo turno, e nunca repita a mesma foto já enviada — o sistema aplica esses limites sozinho e devolve um erro explicando o motivo quando algum deles for violado; nesse caso, siga a conversa normalmente sem foto.",
+      "Salva o número de WhatsApp do lead assim que ele informar na conversa. Chame sempre que o lead enviar um número de telefone/WhatsApp, mesmo que fora do momento em que foi pedido.",
     inputSchema: {
       type: "object",
       properties: {
-        category: { type: "string", description: "Categoria/procedimento mencionado pelo lead (ex: 'botox')." },
+        phone: { type: "string", description: "Número de WhatsApp informado pelo lead, no formato que ele mandou." },
       },
-      required: ["category"],
+      required: ["phone"],
     },
   },
+  {
+    name: "save_lead_name",
+    description:
+      "Salva o nome do lead assim que ele informar na conversa (espontaneamente ou em resposta a você perguntar).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Nome (ou nome e sobrenome) informado pelo lead." },
+      },
+      required: ["name"],
+    },
+  },
+  SEND_CATALOG_PHOTO_DEFINITION,
 ];
 
 export async function generateLeadReply(params: {
@@ -465,6 +565,11 @@ export async function generateLeadReply(params: {
   contextNote: string;
   history: ChatTurn[];
   tools: AgentTools;
+  // Lista de ferramentas exposta ao modelo — default TOOL_DEFINITIONS_CLINIC
+  // (comportamento de sempre) pra nenhum call site de teste/produção
+  // existente precisar mudar. conversation-pipeline.ts passa
+  // TOOL_DEFINITIONS_STORE explicitamente quando clinic.accountType === "STORE".
+  toolDefinitions?: ToolDefinition[];
 }, provider: LLMProvider = getLLMProvider()): Promise<{
   text: string;
   scheduled?: { startTimeLocal: string };
@@ -500,6 +605,12 @@ export async function generateLeadReply(params: {
     if (name === "send_result_photo") {
       return params.tools.sendResultPhoto(input as { category: string });
     }
+    if (name === "send_catalog_photo") {
+      if (!params.tools.sendCatalogPhoto) {
+        return { error: `Ferramenta não disponível: ${name}` };
+      }
+      return params.tools.sendCatalogPhoto(input as { category: string });
+    }
     return { error: `Ferramenta desconhecida: ${name}` };
   };
 
@@ -508,7 +619,7 @@ export async function generateLeadReply(params: {
     cacheableSystemPrompt: params.systemPrompt,
     volatileContext: params.contextNote,
     history: params.history,
-    tools: TOOL_DEFINITIONS,
+    tools: params.toolDefinitions ?? TOOL_DEFINITIONS_CLINIC,
     executeTool,
     // Bug real em produção: com o default de 4 iterações de cada provedor
     // (ver AnthropicProvider/OpenRouterProvider), um turno que precisasse

@@ -235,6 +235,44 @@ export function formatEscalationAlert(params: {
   ].join("\n");
 }
 
+// Aviso ao dono/vendedor de uma conta STORE (ver AccountType,
+// Clinic.ownerWhatsappNumber) quando a IA qualifica um lead — mecanismo
+// NOVO, independente de formatEscalationAlert acima (que não tem nenhum
+// call site — removida do produto, não reativada aqui). Pedido explícito:
+// resumo SIMPLES, últimas mensagens BRUTAS da conversa, sem nenhuma síntese
+// gerada por IA — é só pro vendedor ter um norte, não precisa ser redigido.
+export function formatQualifiedLeadAlert(params: {
+  leadName?: string | null;
+  leadPhone?: string | null;
+  leadIgUsername?: string | null;
+  reason?: string | null;
+  // Últimas mensagens da conversa, já na ordem cronológica (mais antiga
+  // primeiro) — o chamador decide quantas mandar (ver
+  // handleInboundInstagramMessage, conversation-pipeline.ts).
+  recentMessages: { sender: "LEAD" | "IA"; content: string }[];
+}): string {
+  const contact = params.leadPhone
+    ? params.leadPhone
+    : params.leadIgUsername
+      ? `@${params.leadIgUsername} (Instagram)`
+      : "não informado";
+
+  const lines = [
+    `*VEXO — lead qualificado*`,
+    `Lead: ${params.leadName || "não informado"}`,
+    `Contato: ${contact}`,
+  ];
+  if (params.reason) {
+    lines.push(`Motivo: ${params.reason}`);
+  }
+  lines.push("", "Últimas mensagens da conversa:");
+  for (const message of params.recentMessages) {
+    lines.push(`${message.sender === "LEAD" ? "Lead" : "IA"}: ${message.content}`);
+  }
+
+  return lines.join("\n");
+}
+
 // Alerta de NÍVEL DE CONEXÃO (não de uma conversa/lead específico) — a
 // clínica inteira precisa reconectar o Google Calendar (invalid_grant, ver
 // markGoogleCalendarNeedsReconnect em src/lib/google-calendar.ts). Mandado

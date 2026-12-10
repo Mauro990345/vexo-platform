@@ -298,6 +298,11 @@ export type ResultPhotoHintInput<T extends ResultPhotoHintCandidate> = {
   isFirstTurnEver: boolean;
   alreadySentThisTurn: boolean;
   alreadySentImageUrls: string[];
+  // Nome da ferramenta citado no texto do hint — default "send_result_photo"
+  // (comportamento de sempre, preserva toda asserção .toContain(...) já
+  // existente nos testes). conversation-pipeline.ts passa
+  // "send_catalog_photo" pra contas STORE (ver AccountType).
+  toolName?: string;
 };
 
 export type ResultPhotoHintResult = {
@@ -362,10 +367,12 @@ export function buildResultPhotoHintContext<T extends ResultPhotoHintCandidate>(
   });
   if (!decision.allowed) return null;
 
+  const toolName = input.toolName ?? "send_result_photo";
+
   return {
     matchedCategory: matched.category,
     context:
-      `[Existe foto de resultado cadastrada para "${matched.category}". SÓ chame a ferramenta send_result_photo ` +
+      `[Existe foto de resultado cadastrada para "${matched.category}". SÓ chame a ferramenta ${toolName} ` +
       `com essa categoria se a PRÓPRIA mensagem do lead demonstrar interesse pessoal real nesse procedimento ` +
       `(pergunta sobre ele, quer saber mais, quer fazer, pede preço ou resultado) — depois de acolher a ` +
       `mensagem, com uma entrada natural antes da foto. NÃO chame se a menção vier de negação, medo ou ` +

@@ -3,6 +3,8 @@ import {
   classifyConversation,
   classifyAttendanceReply,
   generateLeadReply,
+  TOOL_DEFINITIONS_CLINIC,
+  TOOL_DEFINITIONS_STORE,
   type AgentTools,
   type ChatTurn,
   type AttendanceReplyDecision,
@@ -32,6 +34,8 @@ import {
   validateBrazilianPhone,
   formatBrazilianPhoneForDisplay,
   formatDateTimeLabel,
+  sendWhatsappMessage,
+  formatQualifiedLeadAlert,
 } from "@/lib/whatsapp";
 import {
   cancelPendingFollowUp,
@@ -1559,7 +1563,7 @@ export async function handleInboundInstagramMessage(
     ? toChatHistory(history.filter((m) => m.createdAt > classifierCutoff))
     : chatHistory;
 
-  const signal = await classifyConversation(classifierHistory);
+  const signal = await classifyConversation(classifierHistory, clinic.accountType === "STORE" ? "STORE" : "CLINIC");
   console.log(`[vexo:timing] classifyConversation levou ${Date.now() - pipelineStartedAt}ms (desde o início do processamento deste evento)`);
 
   // Enxugamento do atendimento humano: lead pedindo humano (needsHuman)
@@ -1626,6 +1630,40 @@ export async function handleInboundInstagramMessage(
     // "Entendi! Vou repassar..." ao lead (acima) e o card "Humano"
     // continuam exatamente como estavam — só o aviso por WhatsApp em si
     // saiu.
+
+    // Aviso ao dono/vendedor de uma conta STORE (ver AccountType,
+    // Clinic.ownerWhatsappNumber) — mecanismo NOVO e independente do
+    // aviso à secretária removido acima (nunca reativa
+    // notifyWhatsappNumber/notifyWhatsappEnabled). Dispara só uma vez por
+    // conversa (qualifiedLeadAlertSentAt), e só quando há instância
+    // WhatsApp e número do dono configurados e válidos — falha ao enviar
+    // (ex.: instância desconectada) nunca deve quebrar o turno da IA, só
+    // fica registrada no log.
+    if (clinic.accountType === "STORE" && !conversation.qualifiedLeadAlertSentAt) {
+      const ownerWhatsappE164 = resolveClinicWhatsappLink(clinic.ownerWhatsappNumber);
+      if (ownerWhatsappE164 && clinic.whatsappInstanceName) {
+        try {
+          const alertText = formatQualifiedLeadAlert({
+            leadName: lead.name,
+            leadPhone: lead.phone,
+            leadIgUsername: lead.igUsername,
+            reason: signal.needsHumanReason,
+            recentMessages: chatHistory.slice(-8).map((turn) => ({
+              sender: turn.role === "user" ? "LEAD" : "IA",
+              content: turn.content,
+            })),
+          });
+          await sendWhatsappMessage(clinic.whatsappInstanceName, ownerWhatsappE164, alertText);
+          await prisma.conversation.update({
+            where: { id: conversation.id },
+            data: { qualifiedLeadAlertSentAt: new Date() },
+          });
+        } catch (err) {
+          console.error(`[vexo:store-alert] Falha ao avisar dono/vendedor (conversa=${conversation.id}):`, err);
+        }
+      }
+    }
+
     return;
   }
 
@@ -1943,15 +1981,23 @@ export async function handleInboundInstagramMessage(
   // Mesmo filtro de gênero de sendResultPhoto, abaixo — nunca plantar a
   // ideia de uma foto que não poderia ser enviada de verdade (gênero do
   // lead desconhecido, ou só existe foto cadastrada de outro gênero).
-  const genderMatchedResultPhotosForHint = lead.gender
-    ? clinicResultPhotos.filter((p) => p.gender === lead.gender)
-    : [];
+  // Contas STORE (ver AccountType) não têm gênero de lead nem filtro de
+  // gênero nas fotos (são fotos de catálogo, não de resultado antes/
+  // depois) — usa clinicResultPhotos sem filtro nenhum, e cita
+  // send_catalog_photo (não send_result_photo) no texto do hint.
+  const isStoreAccount = clinic.accountType === "STORE";
+  const genderMatchedResultPhotosForHint = isStoreAccount
+    ? clinicResultPhotos
+    : lead.gender
+      ? clinicResultPhotos.filter((p) => p.gender === lead.gender)
+      : [];
   const resultPhotoHint = buildResultPhotoHintContext({
     leadBatchText,
     candidates: genderMatchedResultPhotosForHint,
     isFirstTurnEver,
     alreadySentThisTurn: resultPhotoSentThisTurn,
     alreadySentImageUrls: sentResultPhotoUrls,
+    toolName: isStoreAccount ? "send_catalog_photo" : "send_result_photo",
   });
   if (resultPhotoHint) {
     console.log(
@@ -1991,6 +2037,7 @@ export async function handleInboundInstagramMessage(
       .filter(Boolean)
       .join("\n\n"),
     history: windowedHistory,
+    toolDefinitions: isStoreAccount ? TOOL_DEFINITIONS_STORE : TOOL_DEFINITIONS_CLINIC,
     tools: {
       checkAvailability: buildAvailabilityCheck(clinic.id, conversation.id, (reason) => {
         googleCalendarFailureReason = reason;
@@ -2375,6 +2422,53 @@ export async function handleInboundInstagramMessage(
 
         console.log(
           `[vexo:result-photo] conversa=${conversation.id} categoriaPedida="${category}" ` +
+            `categoriaCadastradaCasada="${photo.category}" ` +
+            `decisao=${decision.allowed ? "permitida" : `bloqueada (${decision.reason})`}`
+        );
+
+        if (!decision.allowed) {
+          return { error: decision.reason };
+        }
+
+        capturedResultPhoto = { imageUrl: photo.imageUrl, caption: photo.caption };
+        resultPhotoSentThisTurn = true;
+        sentResultPhotoUrls.push(photo.imageUrl);
+        return { sent: true };
+      },
+      // Equivalente a sendResultPhoto acima, pra contas STORE — mesmo
+      // mecanismo (ResultPhoto/findBestResultPhotoMatch/canSendResultPhoto),
+      // SEM o filtro de gênero (que não existe pra leads de loja, nem faz
+      // sentido pra foto de catálogo de produto/ambiente). Só alcançável
+      // de verdade por uma conta STORE (TOOL_DEFINITIONS_STORE é a única
+      // lista que expõe send_catalog_photo ao modelo).
+      async sendCatalogPhoto(args) {
+        const category = args.category.trim();
+        if (!category) return { error: "Categoria vazia." };
+
+        const photo = findBestResultPhotoMatch(category, clinicResultPhotos);
+
+        if (!photo) {
+          const reason =
+            clinicResultPhotos.length > 0
+              ? `Nenhuma foto cadastrada bate com a categoria "${category}". Categorias cadastradas nesta conta: ${clinicResultPhotos
+                  .map((p) => p.category)
+                  .join(", ")}. Chame esta ferramenta de novo com uma categoria dessa lista, se fizer sentido, ou siga sem foto.`
+              : "Nenhuma foto cadastrada para esta conta ainda.";
+          console.log(
+            `[vexo:catalog-photo] conversa=${conversation.id} categoriaPedida="${category}" categoriaCadastradaCasada=nenhuma decisao=bloqueada (${reason})`
+          );
+          return { error: reason };
+        }
+
+        const decision = canSendResultPhoto({
+          isFirstTurnEver,
+          alreadySentThisTurn: resultPhotoSentThisTurn,
+          alreadySentImageUrls: sentResultPhotoUrls,
+          candidateImageUrl: photo.imageUrl,
+        });
+
+        console.log(
+          `[vexo:catalog-photo] conversa=${conversation.id} categoriaPedida="${category}" ` +
             `categoriaCadastradaCasada="${photo.category}" ` +
             `decisao=${decision.allowed ? "permitida" : `bloqueada (${decision.reason})`}`
         );

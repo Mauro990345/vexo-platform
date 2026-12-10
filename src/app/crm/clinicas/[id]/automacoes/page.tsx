@@ -75,6 +75,26 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                   className="mt-5 space-y-3 rounded-block bg-vexo-surface p-block"
                 >
                   <div>
+                    <label className="mb-1 block text-xs text-vexo-muted" htmlFor="accountType">
+                      Tipo de conta
+                    </label>
+                    <select
+                      id="accountType"
+                      name="accountType"
+                      defaultValue={clinic.accountType}
+                      className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
+                    >
+                      <option value="CLINIC">Clínica</option>
+                      <option value="STORE">Loja</option>
+                    </select>
+                    <p className="mt-1 text-caption text-vexo-muted">
+                      Clínica tem agendamento. Loja é prospecção de venda sem agendamento (ex.:
+                      móveis planejados, bike elétrica, iPhone) — a IA qualifica o lead e manda um
+                      aviso por WhatsApp pro número abaixo, com um resumo da conversa.
+                    </p>
+                  </div>
+
+                  <div>
                     <label className="mb-1 block text-xs text-vexo-muted" htmlFor="address">
                       Endereço da clínica
                     </label>
@@ -108,6 +128,25 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                       país (55 para o Brasil) e o DDD; espaços, parênteses, traços ou "+" não
                       atrapalham, são removidos automaticamente, mas os dígitos do 55+DDD precisam
                       estar lá.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs text-vexo-muted" htmlFor="ownerWhatsappNumber">
+                      WhatsApp do dono/vendedor (só conta Loja)
+                    </label>
+                    <input
+                      id="ownerWhatsappNumber"
+                      name="ownerWhatsappNumber"
+                      defaultValue={clinic.ownerWhatsappNumber ?? ""}
+                      placeholder="+55 11 99999-9999"
+                      className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
+                    />
+                    <p className="mt-1 text-caption text-vexo-muted">
+                      Recebe o aviso automático quando a IA qualifica um lead, com um resumo das
+                      últimas mensagens — separado do WhatsApp da clínica acima (aquele só serve
+                      pra confirmação de agendamento/link direto ao lead). Mesmo formato: código do
+                      país (55) + DDD.
                     </p>
                   </div>
 

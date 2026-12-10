@@ -94,6 +94,12 @@ export async function createClinic(formData: FormData) {
   if (!name) throw new Error("Nome da clínica é obrigatório.");
   const address = String(formData.get("address") ?? "").trim() || null;
   const copyFromClinicId = String(formData.get("copyFromClinicId") ?? "").trim() || null;
+  // "Clínica" (padrão) ou "Loja" (prospecção, sem agendamento) — ver
+  // AccountType no schema. Qualquer valor diferente de "STORE" cai em
+  // CLINIC (o <select> da tela só manda um dos dois, mas o resto do
+  // código nunca confia 100% no formulário só porque a tela desabilita
+  // uma opção).
+  const accountType = String(formData.get("accountType") ?? "").trim() === "STORE" ? "STORE" : "CLINIC";
 
   const slug = slugify(name) + "-" + Math.random().toString(36).slice(2, 6);
 
@@ -118,6 +124,7 @@ export async function createClinic(formData: FormData) {
       name,
       slug,
       address,
+      accountType,
       // Nome padrão da instância na Evolution API — SEMPRE derivado do
       // slug desta clínica nova, nunca copiado da origem (uma instância
       // WhatsApp é por clínica, não reaproveitável — ver "conexões" acima).
@@ -282,6 +289,26 @@ export async function updateClinicSettings(clinicId: string, formData: FormData)
     }
   }
   const clientWhatsappNumber = clientWhatsappNumberRaw;
+
+  // Tipo de conta (ver AccountType no schema) — editável aqui também (não
+  // só na criação), porque é razoável decidir/corrigir depois de já ter
+  // criado a conta. Mesma regra de accountType em createClinic: qualquer
+  // valor diferente de "STORE" cai em CLINIC.
+  const accountType = String(formData.get("accountType") ?? "").trim() === "STORE" ? "STORE" : "CLINIC";
+
+  // WhatsApp do dono/vendedor — só usado por contas STORE (ver
+  // Clinic.ownerWhatsappNumber, formatQualifiedLeadAlert,
+  // conversation-pipeline.ts), mas o campo em si pode ficar salvo mesmo
+  // numa conta CLINIC (nunca lido nesse caso) — não precisa apagar se
+  // alguém mudar o tipo de conta de volta pra CLINIC depois.
+  const ownerWhatsappNumberRaw = String(formData.get("ownerWhatsappNumber") ?? "").trim() || null;
+  if (ownerWhatsappNumberRaw) {
+    const validation = validateBrazilianPhone(ownerWhatsappNumberRaw);
+    if (!validation.valid) {
+      throw new Error(`WhatsApp do dono/vendedor: ${validation.reason}`);
+    }
+  }
+  const ownerWhatsappNumber = ownerWhatsappNumberRaw;
   // notifyWhatsappNumber/notifyWhatsappEnabled/remindersWhatsappEnabled:
   // campos e interruptores REMOVIDOS da tela (regra de produto: o WhatsApp
   // da clínica serve só pra confirmação de agendamento, nada mais sai por
@@ -309,6 +336,8 @@ export async function updateClinicSettings(clinicId: string, formData: FormData)
       clientWhatsappNumber,
       active,
       fullFaceBonusEnabled,
+      accountType,
+      ownerWhatsappNumber,
     },
   });
 

@@ -5,6 +5,7 @@ import {
   classifyAttendanceReply,
   summarizeOlderTurns,
   generateLeadReply,
+  TOOL_DEFINITIONS_STORE,
   type AgentTools,
 } from "@/lib/anthropic";
 
@@ -39,6 +40,7 @@ describe("classifyConversation", () => {
         { role: "user", content: "Quanto custa?" },
         { role: "assistant", content: "Depende do procedimento." },
       ],
+      "CLINIC",
       provider
     );
 
@@ -63,7 +65,7 @@ describe("classifyConversation", () => {
       })),
     });
 
-    const signal = await classifyConversation([], provider);
+    const signal = await classifyConversation([], "CLINIC", provider);
 
     expect(signal.needsHuman).toBe(true);
     expect(signal.needsHumanReason).toBe("pediu humano");
@@ -87,7 +89,7 @@ describe("classifyConversation", () => {
       })),
     });
 
-    const signal = await classifyConversation([{ role: "user", content: "Oi, tudo bem?" }], provider);
+    const signal = await classifyConversation([{ role: "user", content: "Oi, tudo bem?" }], "CLINIC", provider);
 
     expect(signal.suggestedFollowUp).toBe(true);
     expect(signal.suggestedFollowUpReason).toBe(
@@ -106,6 +108,7 @@ describe("classifyConversation", () => {
 
     const signal = await classifyConversation(
       [{ role: "user", content: "para de mandar mensagem, não tenho interesse" }],
+      "CLINIC",
       provider
     );
 
@@ -116,13 +119,44 @@ describe("classifyConversation", () => {
   it("não escalona (needsHuman: false) se a resposta não for JSON válido, e marca o motivo como erro de parsing (distinguível de uma recusa genuína do modelo)", async () => {
     const provider = fakeProvider({ complete: vi.fn(async () => ({ text: "não sei o que responder aqui" })) });
 
-    const signal = await classifyConversation([{ role: "user", content: "oi" }], provider);
+    const signal = await classifyConversation([{ role: "user", content: "oi" }], "CLINIC", provider);
 
     expect(signal.needsHuman).toBe(false);
     expect(signal.summary).toBe("");
     expect(signal.suggestedFollowUp).toBe(false);
     expect(signal.suggestedFollowUpReason).toContain("[ERRO DE PARSING]");
     expect(signal.suggestedFollowUpReason).toContain("não sei o que responder aqui");
+  });
+
+  it("usa o prompt padrão (clínica) quando accountType não é passado — compatibilidade com o único call site que não passa esse argumento (follow-up.ts)", async () => {
+    const complete = vi.fn(async (_request: CompleteRequest): Promise<{ text: string }> => ({
+      text: '{"needsHuman": false, "summary": "x", "suggestedFollowUp": true, "suggestedFollowUpReason": "y"}',
+    }));
+    const provider = fakeProvider({ complete });
+
+    await classifyConversation([{ role: "user", content: "oi" }], undefined, provider);
+
+    const request = complete.mock.calls.at(0)?.[0] as unknown as CompleteRequest;
+    expect(request.systemPrompt).toContain("clínica de saúde estética/odontológica");
+  });
+
+  it("usa o prompt de loja (CLASSIFIER_SYSTEM_PROMPT_STORE) quando accountType é STORE", async () => {
+    const complete = vi.fn(async (_request: CompleteRequest): Promise<{ text: string }> => ({
+      text: '{"needsHuman": true, "needsHumanReason": "lead qualificado", "summary": "x", "suggestedFollowUp": false, "suggestedFollowUpReason": "y"}',
+    }));
+    const provider = fakeProvider({ complete });
+
+    const signal = await classifyConversation(
+      [{ role: "user", content: "quero o sofá modular pra sala, preciso até semana que vem, pode me mandar o preço?" }],
+      "STORE",
+      provider
+    );
+
+    const request = complete.mock.calls.at(0)?.[0] as unknown as CompleteRequest;
+    expect(request.systemPrompt).toContain("loja");
+    expect(request.systemPrompt).not.toContain("clínica de saúde estética/odontológica");
+    expect(signal.needsHuman).toBe(true);
+    expect(signal.needsHumanReason).toBe("lead qualificado");
   });
 });
 
@@ -414,5 +448,63 @@ describe("generateLeadReply", () => {
     );
 
     expect(reply.truncated).toBeUndefined();
+  });
+
+  it("usa TOOL_DEFINITIONS_STORE (sem ferramentas de agenda) quando toolDefinitions é passado explicitamente — contas STORE (ver AccountType)", async () => {
+    const converse = vi.fn(async (_request: ConverseRequest) => ({ text: "ok" }));
+    const provider = fakeProvider({ converse });
+
+    await generateLeadReply(
+      {
+        systemPrompt: "prompt",
+        contextNote: "contexto",
+        history: [],
+        tools: noopTools(),
+        toolDefinitions: TOOL_DEFINITIONS_STORE,
+      },
+      provider
+    );
+
+    const request = converse.mock.calls.at(0)?.[0] as unknown as ConverseRequest;
+    expect(request.tools.map((t) => t.name)).toEqual(["save_lead_phone", "save_lead_name", "send_catalog_photo"]);
+  });
+
+  it("despacha send_catalog_photo pra AgentTools.sendCatalogPhoto via executeTool", async () => {
+    const sendCatalogPhoto = vi.fn(async () => ({ sent: true as const }));
+    const provider = fakeProvider({
+      converse: vi.fn(async (request: ConverseRequest) => {
+        const result = await request.executeTool("send_catalog_photo", { category: "sofá" });
+        expect(result).toEqual({ sent: true });
+        return { text: "ok" };
+      }),
+    });
+
+    await generateLeadReply(
+      {
+        systemPrompt: "prompt",
+        contextNote: "contexto",
+        history: [],
+        tools: noopTools({ sendCatalogPhoto }),
+        toolDefinitions: TOOL_DEFINITIONS_STORE,
+      },
+      provider
+    );
+
+    expect(sendCatalogPhoto).toHaveBeenCalledWith({ category: "sofá" });
+  });
+
+  it("retorna erro ao chamar send_catalog_photo sem AgentTools.sendCatalogPhoto configurado (ex.: tools montado só pra CLINIC)", async () => {
+    const provider = fakeProvider({
+      converse: vi.fn(async (request: ConverseRequest) => {
+        const result = await request.executeTool("send_catalog_photo", { category: "sofá" });
+        expect(result).toEqual({ error: "Ferramenta não disponível: send_catalog_photo" });
+        return { text: "ok" };
+      }),
+    });
+
+    await generateLeadReply(
+      { systemPrompt: "prompt", contextNote: "contexto", history: [], tools: noopTools() },
+      provider
+    );
   });
 });
