@@ -1,0 +1,165 @@
+import crypto from "crypto";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  buildCloudMessageBody,
+  describeGraphError,
+  getWhatsappCloudPublicConfig,
+  normalizeCloudRecipient,
+  parseWhatsappCloudWebhook,
+  verifyWhatsappWebhookSignature,
+} from "./whatsapp-cloud";
+
+describe("parseWhatsappCloudWebhook", () => {
+  it("mensagem recebida: número, nome do contato e texto", () => {
+    const events = parseWhatsappCloudWebhook({
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          id: "WABA1",
+          changes: [
+            {
+              field: "messages",
+              value: {
+                messaging_product: "whatsapp",
+                metadata: { display_phone_number: "5511999999999", phone_number_id: "PN1" },
+                contacts: [{ wa_id: "5511987654321", profile: { name: "Ana" } }],
+                messages: [{ id: "wamid.A", from: "5511987654321", timestamp: "1765600000", type: "text", text: { body: "oi" } }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(events).toEqual([
+      {
+        kind: "message",
+        phoneNumberId: "PN1",
+        waMessageId: "wamid.A",
+        from: "5511987654321",
+        contactName: "Ana",
+        type: "text",
+        text: "oi",
+        timestamp: new Date(1765600000 * 1000),
+      },
+    ]);
+  });
+
+  it("status de envio, com erro da Meta quando falha", () => {
+    const events = parseWhatsappCloudWebhook({
+      entry: [
+        {
+          changes: [
+            {
+              field: "messages",
+              value: {
+                metadata: { phone_number_id: "PN1" },
+                statuses: [
+                  { id: "wamid.B", status: "delivered", recipient_id: "5511" },
+                  { id: "wamid.C", status: "failed", recipient_id: "5511", errors: [{ code: 131047, title: "Re-engagement message" }] },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(events).toEqual([
+      { kind: "status", phoneNumberId: "PN1", waMessageId: "wamid.B", status: "delivered", recipient: "5511", error: null },
+      {
+        kind: "status",
+        phoneNumberId: "PN1",
+        waMessageId: "wamid.C",
+        status: "failed",
+        recipient: "5511",
+        error: "Re-engagement message — código 131047",
+      },
+    ]);
+  });
+
+  it("Coexistência: mensagem enviada pelo app do celular vira 'echo'; history/contatos viram 'other'", () => {
+    const events = parseWhatsappCloudWebhook({
+      entry: [
+        {
+          changes: [
+            {
+              field: "smb_message_echoes",
+              value: {
+                metadata: { phone_number_id: "PN1" },
+                message_echoes: [{ id: "wamid.E", from: "5511999999999", to: "5511987654321", type: "text", text: { body: "respondi do app" } }],
+              },
+            },
+            { field: "history", value: { metadata: { phone_number_id: "PN1" }, history: [] } },
+            { field: "smb_app_state_sync", value: { metadata: { phone_number_id: "PN1" }, state_sync: [] } },
+          ],
+        },
+      ],
+    });
+    expect(events.map((e) => e.kind)).toEqual(["echo", "other", "other"]);
+    expect(events[0]).toMatchObject({ to: "5511987654321", text: "respondi do app" });
+    expect(events[1]).toEqual({ kind: "other", field: "history", phoneNumberId: "PN1" });
+  });
+
+  it("corpo inesperado não quebra", () => {
+    expect(parseWhatsappCloudWebhook(null)).toEqual([]);
+    expect(parseWhatsappCloudWebhook({ entry: "x" })).toEqual([]);
+    expect(parseWhatsappCloudWebhook({ entry: [{ changes: [{ field: "messages" }] }] })).toEqual([]);
+  });
+});
+
+describe("verifyWhatsappWebhookSignature", () => {
+  const original = process.env.META_APP_SECRET;
+  beforeEach(() => {
+    process.env.META_APP_SECRET = "segredo";
+  });
+  afterEach(() => {
+    process.env.META_APP_SECRET = original;
+  });
+
+  it("aceita assinatura correta e recusa errada/ausente", () => {
+    const body = '{"a":1}';
+    const sig = "sha256=" + crypto.createHmac("sha256", "segredo").update(body).digest("hex");
+    expect(verifyWhatsappWebhookSignature(body, sig)).toBe(true);
+    expect(verifyWhatsappWebhookSignature(body + " ", sig)).toBe(false);
+    expect(verifyWhatsappWebhookSignature(body, null)).toBe(false);
+  });
+});
+
+describe("envio", () => {
+  it("normaliza número brasileiro pra E.164 sem '+'", () => {
+    expect(normalizeCloudRecipient("(11) 98765-4321")).toBe("5511987654321");
+    expect(normalizeCloudRecipient("+1 415 555 0100")).toBe("14155550100");
+  });
+
+  it("monta corpo de texto e de modelo", () => {
+    expect(buildCloudMessageBody("5511", { kind: "text", text: "oi" })).toMatchObject({
+      to: "5511",
+      type: "text",
+      text: { body: "oi" },
+    });
+    expect(buildCloudMessageBody("5511", { kind: "template", templateName: "hello_world", languageCode: "en_US" })).toMatchObject({
+      type: "template",
+      template: { name: "hello_world", language: { code: "en_US" } },
+    });
+  });
+
+  it("erro da Graph API vira frase legível com código", () => {
+    const err = describeGraphError(
+      400,
+      JSON.stringify({ error: { message: "(#131030) Recipient not in allowed list", code: 131030, error_data: { details: "x" } } })
+    );
+    expect(err.message).toBe("(#131030) Recipient not in allowed list — x (código 131030)");
+    expect(err.metaCode).toBe(131030);
+  });
+});
+
+describe("getWhatsappCloudPublicConfig", () => {
+  it("lista o que falta configurar", () => {
+    const saved = { ...process.env };
+    delete process.env.META_APP_ID;
+    delete process.env.META_WHATSAPP_CONFIG_ID;
+    process.env.META_APP_SECRET = "s";
+    process.env.TOKEN_ENCRYPTION_KEY = "k";
+    expect(getWhatsappCloudPublicConfig().missing).toEqual(["META_APP_ID", "META_WHATSAPP_CONFIG_ID"]);
+    process.env = saved;
+  });
+});
