@@ -9,7 +9,14 @@ import { ConnectOAuthButton } from "@/components/ConnectOAuthButton";
 import { RefreshOnFocus } from "@/components/RefreshOnFocus";
 import { ConnectionLinkButton } from "@/components/ConnectionLinkButton";
 import { ConnectionBundleButton } from "@/components/ConnectionBundleButton";
-import { disconnectGoogleCalendarAction, disconnectInstagramAction, disconnectWhatsappAction } from "../../actions";
+import { WhatsappEmbeddedSignupButton } from "@/components/WhatsappEmbeddedSignupButton";
+import { getWhatsappCloudPublicConfig } from "@/lib/whatsapp-cloud";
+import {
+  connectWhatsappCloudAction,
+  disconnectGoogleCalendarAction,
+  disconnectInstagramAction,
+  disconnectWhatsappAction,
+} from "../../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -159,7 +166,11 @@ export default async function ClinicConexoesPage({
 
   const clinic = await prisma.clinic.findUnique({
     where: { id: params.id },
-    include: { instagramAccount: true, googleCalendarAccount: true },
+    include: {
+      instagramAccount: true,
+      googleCalendarAccount: true,
+      whatsappCloudAccount: { select: { displayPhoneNumber: true, phoneNumberId: true } },
+    },
   });
   if (!clinic) notFound();
 
@@ -171,6 +182,8 @@ export default async function ClinicConexoesPage({
   }
 
   const base = `/crm/clinicas/${clinic.id}`;
+  const whatsappCloud = clinic.whatsappCloudAccount;
+  const whatsappCloudConfig = getWhatsappCloudPublicConfig();
   const instagramConnected = Boolean(clinic.instagramAccount);
   // Token de longa duração vencido/sessão expirada (ver
   // markInstagramNeedsReconnectByIgUserId, instagram.ts, e o renovador
@@ -317,6 +330,44 @@ export default async function ClinicConexoesPage({
           readOnly={readOnly}
         />
       </div>
+
+      {/* WhatsApp oficial (Cloud API/Coexistência) — caminho NOVO e
+          paralelo ao card "WhatsApp" acima (Evolution). Fora do grid de 3
+          cards de propósito (ver DESIGN.md, Conexões): é uma barra própria,
+          mesmo acabamento do bloco "Onboarding remoto do cliente". Só pra
+          equipe interna (Revisor não vê). */}
+      {!readOnly && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-block border border-vexo-border bg-vexo-surface p-block">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-sm font-semibold">
+              <WhatsAppGlyphIcon className="h-4 w-4" />
+              WhatsApp oficial
+            </p>
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-vexo-muted">
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${whatsappCloud ? "bg-vexo-success" : "bg-vexo-muted"}`} />
+              {whatsappCloud
+                ? `Conectado · ${whatsappCloud.displayPhoneNumber ?? whatsappCloud.phoneNumberId}`
+                : "API oficial da Meta, com o número do app WhatsApp Business."}
+            </p>
+          </div>
+          {whatsappCloud || whatsappCloudConfig.missing.length > 0 ? (
+            <Link
+              href={`${base}/whatsapp-oficial`}
+              className="rounded-control border border-vexo-accent px-1.5 py-1 text-card font-medium text-vexo-accent hover:bg-vexo-accent/10"
+            >
+              Abrir
+            </Link>
+          ) : (
+            <WhatsappEmbeddedSignupButton
+              appId={whatsappCloudConfig.appId!}
+              configId={whatsappCloudConfig.configId!}
+              graphApiVersion={whatsappCloudConfig.graphApiVersion}
+              connectAction={connectWhatsappCloudAction.bind(null, clinic.id)}
+              successHref={`${base}/whatsapp-oficial`}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

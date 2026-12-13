@@ -1477,6 +1477,21 @@ que a tela Configurações sobrescreve. Nunca "M8 Growth" nessas páginas.
   cliente conectar Instagram+Google Calendar sem acesso ao CRM) — é uma ferramenta diferente,
   não um 4º card de canal, e não estava na lista do que devia sair da tela.
 
+### Conexões — WhatsApp oficial (Cloud API/Coexistência), barra própria fora do grid
+
+- **Não é um 4º card**: o grid continua com os 3 cards de sempre (`grid-cols-3`, inclusive no
+  celular). O WhatsApp oficial entra como uma **barra própria abaixo do grid**, mesmo acabamento
+  do bloco "Onboarding remoto do cliente" (`rounded-block`, `p-block`, `bg-vexo-surface`): título
+  com o ícone do WhatsApp, uma linha de status (bolinha + texto) e o botão à direita —
+  "Conectar WhatsApp oficial" (abre a janela da Meta direto dali) ou "Abrir" (já conectado, ou
+  faltando configuração no servidor). Só pra equipe interna — o Revisor não vê a barra.
+- **Tela própria `/crm/clinicas/[id]/whatsapp-oficial`** (`max-w-xl`, compacta): bloco de status
+  (número, nome, passos pós-conexão com bolinha verde/cinza, aviso em `vexo-warning` se algum
+  passo falhou), bloco "Enviar mensagem de teste" (texto ou modelo, campos `rounded-control`
+  com `px-control-x`/`py-control-y`, botão primário preenchido) e "Mensagens recentes" (lista
+  com `divide-y`, texto `text-card`, "Recebida" em `vexo-accent`). Atualiza sozinha a cada 5s
+  (`AutoRefresh`) pra mensagem recebida pelo webhook aparecer sem recarregar.
+
 ### Conexões — rodada 2 (botão no canto direito, acabamento do Painel, WhatsApp no mesmo padrão)
 
 - **Botão no canto direito, na MESMA linha do indicador de status** (indicador à esquerda, botão

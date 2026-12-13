@@ -192,19 +192,20 @@ model Clinic {
   // fixas e globais, sem campo — nem aqui nem em AiSettings.
   firstBandDelaySeconds Int @default(45)
 
-  reminderConfig        ReminderConfig?
-  reactivationConfig    ReactivationConfig?
-  hotLeadConfig         HotLeadConfig?
-  instagramAccount      InstagramAccount?
-  googleCalendarAccount GoogleCalendarAccount?
-  connectionLinks       ConnectionLink[]
-  connectionBundles     ConnectionBundle[]
-  clientPanelLink       ClientPanelLink?
-  clientFilaLink        ClientFilaLink?
-  briefingLink          BriefingLink?
-  briefing              Briefing?
-  reportConfig          ClinicReportConfig?
-  reportDeliveries      ClinicReportDelivery[]
+  reminderConfig         ReminderConfig?
+  reactivationConfig     ReactivationConfig?
+  hotLeadConfig          HotLeadConfig?
+  instagramAccount       InstagramAccount?
+  googleCalendarAccount  GoogleCalendarAccount?
+  whatsappCloudAccount   WhatsappCloudAccount?
+  connectionLinks        ConnectionLink[]
+  connectionBundles      ConnectionBundle[]
+  clientPanelLink        ClientPanelLink?
+  clientFilaLink         ClientFilaLink?
+  briefingLink           BriefingLink?
+  briefing               Briefing?
+  reportConfig           ClinicReportConfig?
+  reportDeliveries       ClinicReportDelivery[]
   approachQueueConfig    ApproachQueueConfig?
   approachMessagesConfig ApproachMessagesConfig?
   approachQueueItems     ApproachQueueItem[]
@@ -401,9 +402,9 @@ model ConnectionBundle {
   clinicId String
   clinic   Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
-  token     String    @unique
+  token     String   @unique
   expiresAt DateTime
-  createdAt DateTime  @default(now())
+  createdAt DateTime @default(now())
 
   links ConnectionLink[]
 
@@ -765,7 +766,7 @@ model Conversation {
   // Limpo (null) quando a resposta é classificada como RECUSA/expira (24h,
   // ver processSellerTransferTimeouts) ou quando avança pra confirmado
   // (abaixo) — nunca os dois setados ao mesmo tempo.
-  sellerTransferOfferedAt DateTime?
+  sellerTransferOfferedAt   DateTime?
   // sellerTransferConfirmedAt: setado quando o lead CONFIRMA a oferta
   // acima — "confirmado, aguardando o WhatsApp". A partir daqui a IA pede
   // o WhatsApp; quando save_lead_phone roda OU se passarem 24h sem o
@@ -793,7 +794,7 @@ model Conversation {
   // "openrouter:openai/gpt-5.6-luna") — sem isso, não dava pra confirmar
   // qual modelo decidiu cada caso específico sem depender do valor ATUAL
   // (possivelmente trocado de novo depois) de LLM_PROVIDER.
-  lastSilenceCheckModel String?
+  lastSilenceCheckModel     String?
 
   // Âncora congelada do card "Não agendou" (item 4 do pedido) — setada
   // uma única vez, na primeira vez que a conversa entra na janela do
@@ -1008,8 +1009,8 @@ model Appointment {
   leadId String?
   lead   Lead?   @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
-  scheduledAt   DateTime
-  googleEventId String?
+  scheduledAt            DateTime
+  googleEventId          String?
   // true = o worker de sync (syncClinicCalendar, google-calendar-sync.ts)
   // continua RECONHECENDO este agendamento pelo googleEventId (evento
   // cancelado no Google ainda cancela aqui, normalmente) mas PARA de
@@ -1024,7 +1025,7 @@ model Appointment {
   // numa resposta incremental do Google (edição real do evento, ou um
   // syncToken expirado forçando um full resync) — risco real, não só
   // teórico, descartado explicitamente antes de implementar este campo.
-  skipGoogleCalendarSync Boolean @default(false)
+  skipGoogleCalendarSync Boolean  @default(false)
 
   // Só preenchidos pra agendamentos importados do Google Calendar sem Lead
   // (sync de leitura) — manualTitle vem do "summary" do evento, usado como
@@ -1032,8 +1033,8 @@ model Appointment {
   manualTitle      String?
   syncedFromGoogle Boolean @default(false)
 
-  status                  AppointmentStatus @default(SCHEDULED)
-  confirmationVideoSentAt DateTime?
+  status                      AppointmentStatus @default(SCHEDULED)
+  confirmationVideoSentAt     DateTime?
   // OBSOLETO (não removido da coluna de propósito — só parou de ser
   // escrito/lido no fluxo novo, ver comentário grande em
   // fireAttendanceConfirmationSequence, conversation-pipeline.ts, pra
@@ -1044,7 +1045,7 @@ model Appointment {
   // um classificador de bastidor (classifyAttendanceReply, anthropic.ts),
   // que decidem isso em código em vez de depender da IA chamar uma tool
   // no momento certo.
-  attendanceConfirmedAt DateTime?
+  attendanceConfirmedAt       DateTime?
   // Marcado por scheduleAppointment assim que confirma um horário (novo
   // agendamento OU remarcação pra um horário diferente, enquanto o vídeo
   // ainda não saiu) — é o sinal explícito de "a pergunta 'posso contar
@@ -1058,7 +1059,7 @@ model Appointment {
   // pendente (nunca perguntada, já respondida/cancelada, ou sequência já
   // disparada — ver confirmationVideoSentAt, que é a trava real de "nunca
   // mais", nunca resetado por uma remarcação).
-  attendancePromptSentAt DateTime?
+  attendancePromptSentAt      DateTime?
   // Marcado ao ENFILEIRAR a mensagem de confirmação imediata por WhatsApp
   // (ver maybeSendWhatsappConfirmation, conversation-pipeline.ts) — mesmo
   // instante de "enfileirado", não de "efetivamente entregue pelo
@@ -1078,8 +1079,8 @@ model Appointment {
   // marcou e decidir se o lembrete mais longo ainda faz sentido. Null só
   // em agendamentos antigos de antes deste campo existir — nesse caso
   // reminders.ts cai pra createdAt.
-  scheduleConfirmedAt DateTime?
-  whatsappConfirmationSentAt DateTime?
+  scheduleConfirmedAt         DateTime?
+  whatsappConfirmationSentAt  DateTime?
   // Mesmo instante de "enfileirado" que whatsappConfirmationSentAt acima,
   // mas pro cartão de confirmação por INSTAGRAM (ver
   // maybeSendInstagramConfirmationCard, conversation-pipeline.ts) — trava
@@ -1290,7 +1291,7 @@ model ReactivationShowcaseBackup {
   // removido pra forçar o canal Instagram (ver reactivationChannelForLead,
   // reactivation.ts, e assignShowcasePeriods, reactivation-showcase-logic.ts)
   // — null significa "o telefone deste paciente não foi mexido".
-  originalLeadPhone String?
+  originalLeadPhone              String?
 
   createdAt DateTime @default(now())
 }
@@ -1383,8 +1384,8 @@ model NeverScheduledCardSettings {
   day10Content String? @db.Text
   // D2/D4 (rodada atual) — step=4/5, mesmo motivo acima: sem renumerar
   // nada já gravado.
-  day2Content String? @db.Text
-  day4Content String? @db.Text
+  day2Content  String? @db.Text
+  day4Content  String? @db.Text
 
   updatedAt DateTime @updatedAt
 }
@@ -1837,7 +1838,7 @@ model ApproachQueueItem {
   clinicId String
   clinic   Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
-  username String // como foi digitado/importado (sem "@", preservando maiúsculas pra exibir)
+  username           String // como foi digitado/importado (sem "@", preservando maiúsculas pra exibir)
   // lower(username) — chave de deduplicação (ver dedupApproachUsernames,
   // approach-queue.ts): nunca duas linhas com a mesma clinicId+usernameNormalized,
   // mesmo que o upload tenha vindo com capitalização diferente.
@@ -2107,4 +2108,91 @@ model ClinicReportDelivery {
 
   @@unique([clinicId, periodType, periodStart])
   @@index([clinicId, periodStart])
+}
+
+// ---------------------------------------------------------------------------
+// WhatsApp oficial (Cloud API da Meta) — conectado via Embedded Signup em
+// modo Coexistência (o cliente continua usando o app WhatsApp Business no
+// celular, com o mesmo número e histórico). Caminho NOVO e paralelo à
+// Evolution API (Clinic.whatsappInstanceName): nenhum envio automático
+// existente usa esta tabela ainda — por enquanto só a tela
+// /crm/clinicas/[id]/whatsapp-oficial (conexão + envio de teste). Ver
+// src/lib/whatsapp-cloud.ts.
+// ---------------------------------------------------------------------------
+
+model WhatsappCloudAccount {
+  id       String @id @default(cuid())
+  clinicId String @unique
+  clinic   Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  wabaId             String // WhatsApp Business Account (WABA) na Meta
+  phoneNumberId      String  @unique // ID do número na Cloud API (usado no envio e pra achar a conta no webhook)
+  businessId         String? // portfólio empresarial do cliente na Meta
+  displayPhoneNumber String? // ex.: "+55 11 98765-4321", como a Meta devolve
+  verifiedName       String? // nome comercial exibido no WhatsApp
+
+  // Token do "usuário do sistema de integração empresarial" devolvido pela
+  // troca do código do Embedded Signup — criptografado em repouso (ver
+  // src/lib/crypto.ts), mesmo padrão do Instagram.
+  accessTokenEnc String    @db.Text
+  tokenExpiresAt DateTime?
+
+  // true quando a janela da Meta terminou no fluxo de Coexistência
+  // (evento FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING) — número continua no
+  // app WhatsApp Business do celular.
+  coexistence Boolean @default(false)
+
+  // Resultado de cada passo pós-conexão (nenhum deles derruba a conexão se
+  // falhar — fica gravado aqui pra aparecer na tela).
+  webhookSubscribedAt     DateTime?
+  contactsSyncRequestedAt DateTime?
+  historySyncRequestedAt  DateTime?
+  setupError              String?   @db.Text
+
+  connectedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  messages WhatsappCloudMessage[]
+}
+
+enum WhatsappCloudDirection {
+  INBOUND // lead -> número da conta (webhook "messages")
+  OUTBOUND // enviado pelo VEXO via Cloud API
+  ECHO // enviado pelo dono no app do celular (webhook "smb_message_echoes")
+}
+
+// Registro simples das mensagens que passam pelo canal oficial — por
+// enquanto só pra tela de teste (ver acima). Não é a Conversation/Message
+// da IA; não participa de nenhum fluxo automático.
+model WhatsappCloudMessage {
+  id        String               @id @default(cuid())
+  accountId String
+  account   WhatsappCloudAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  direction     WhatsappCloudDirection
+  waMessageId   String?                @unique // "wamid...." — chave pra atualizar status (enviado/entregue/lido)
+  contactNumber String // número do OUTRO lado (lead), só dígitos
+  contactName   String?
+  type          String // text | template | image | ...
+  text          String?                @db.Text
+  status        String? // sent | delivered | read | failed (só OUTBOUND)
+  error         String?                @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([accountId, createdAt])
+}
+
+// Log cru de toda requisição recebida em /api/webhooks/whatsapp — pra
+// diagnosticar sem depender dos logs do Railway (mesmo motivo do
+// WebhookLog do Instagram, tabela separada pra não misturar os dois).
+model WhatsappCloudWebhookLog {
+  id              String   @id @default(cuid())
+  receivedAt      DateTime @default(now())
+  rawBody         String   @db.Text
+  signatureValid  Boolean
+  processingError String?  @db.Text
+
+  @@index([receivedAt])
 }

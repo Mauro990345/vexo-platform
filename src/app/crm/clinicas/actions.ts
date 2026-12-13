@@ -16,6 +16,12 @@ import {
 } from "@/lib/whatsapp-connection";
 import { disconnectGoogleCalendar } from "@/lib/google-calendar";
 import { disconnectInstagram } from "@/lib/instagram";
+import {
+  connectWhatsappCloudAccount,
+  disconnectWhatsappCloudAccount,
+  sendWhatsappCloudTestMessage,
+  type EmbeddedSignupResult,
+} from "@/lib/whatsapp-cloud";
 import { saveUploadedAttachment, deleteUploadedAttachment } from "@/lib/uploads";
 import { validateBrazilianPhone } from "@/lib/whatsapp";
 import {
@@ -1102,4 +1108,70 @@ export async function sendHumanReply(conversationId: string, formData: FormData)
   });
 
   revalidatePath(`/crm/conversas/${conversationId}`);
+}
+
+// ---------------------------------------------------------------------------
+// WhatsApp oficial (Cloud API via Embedded Signup) — ver src/lib/whatsapp-cloud.ts
+// ---------------------------------------------------------------------------
+
+export type WhatsappCloudActionResult = { ok: true; message?: string } | { ok: false; error: string };
+
+function whatsappCloudErrorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function revalidateWhatsappCloudPaths(clinicId: string) {
+  revalidatePath(`/crm/clinicas/${clinicId}/whatsapp-oficial`);
+  revalidatePath(`/crm/clinicas/${clinicId}/conexoes`);
+}
+
+// Chamada pelo botão da janela da Meta (EmbeddedSignupButton) assim que o
+// cliente termina o fluxo — recebe o código + IDs que a janela devolveu.
+export async function connectWhatsappCloudAction(
+  clinicId: string,
+  input: EmbeddedSignupResult
+): Promise<WhatsappCloudActionResult> {
+  await requireInternalSession();
+  try {
+    await connectWhatsappCloudAccount(clinicId, input);
+    revalidateWhatsappCloudPaths(clinicId);
+    return { ok: true };
+  } catch (err) {
+    console.error("[vexo:whatsapp-cloud] Falha ao conectar:", err);
+    return { ok: false, error: whatsappCloudErrorText(err) };
+  }
+}
+
+export async function disconnectWhatsappCloudAction(clinicId: string) {
+  await requireInternalSession();
+  await disconnectWhatsappCloudAccount(clinicId);
+  revalidateWhatsappCloudPaths(clinicId);
+}
+
+export async function sendWhatsappCloudTestAction(
+  clinicId: string,
+  _prev: WhatsappCloudActionResult | null,
+  formData: FormData
+): Promise<WhatsappCloudActionResult> {
+  await requireInternalSession();
+  const to = String(formData.get("to") ?? "");
+  const kind = formData.get("kind") === "template" ? "template" : "text";
+  try {
+    await sendWhatsappCloudTestMessage(
+      clinicId,
+      to,
+      kind === "text"
+        ? { kind: "text", text: String(formData.get("text") ?? "") }
+        : {
+            kind: "template",
+            templateName: String(formData.get("templateName") ?? "").trim(),
+            languageCode: String(formData.get("languageCode") ?? "pt_BR").trim() || "pt_BR",
+          }
+    );
+    revalidateWhatsappCloudPaths(clinicId);
+    return { ok: true, message: "Mensagem enviada pela API oficial." };
+  } catch (err) {
+    revalidateWhatsappCloudPaths(clinicId);
+    return { ok: false, error: whatsappCloudErrorText(err) };
+  }
 }
