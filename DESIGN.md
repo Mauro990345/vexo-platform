@@ -1997,3 +1997,11 @@ nenhum componente novo.
   ser mencionada no texto de ajuda da Loja, já que `send_catalog_photo` nunca filtra por gênero).
 - Nenhuma cor, tamanho ou espaçamento novo — tudo reaproveita classes Tailwind já usadas nas linhas
   vizinhas de cada formulário (`text-xs text-vexo-muted`, `rounded-lg border-vexo-border`, etc.).
+
+## Automações > Configuração — "Link do Google Maps" (mensagem de endereço)
+
+Campo novo logo abaixo de "Endereço da clínica", no **mesmo padrão dos campos que já existem**
+na tela (rótulo `text-xs text-vexo-muted`, campo `rounded-lg` com `px-2.5 py-1.5 text-xs`, ajuda em
+`text-caption text-vexo-muted`) — nada maior nem mais espaçado. Quando o link está preenchido mas
+não deu pra ler a localização (sem Waze), aparece só uma linha de aviso pequena embaixo do campo,
+em `text-caption text-vexo-warning` (cor de alerta que já existe, sem fundo nem caixa).

@@ -75,6 +75,11 @@ vi.mock("@/lib/whatsapp", async (importOriginal) => {
   };
 });
 
+const claimAddressMessageMock = vi.fn();
+vi.mock("@/lib/clinic-location", () => ({
+  claimAddressMessage: (...args: unknown[]) => claimAddressMessageMock(...args),
+}));
+
 vi.mock("@/lib/uploads", () => ({
   toPublicUploadUrl: (url: string) => url,
 }));
@@ -1217,5 +1222,133 @@ describe("canResendFailedMessage", () => {
   it("última mensagem do lead há mais de 24h: NÃO pode reenviar — janela da Meta já passou", () => {
     const lastLeadMessageAt = new Date(NOW.getTime() - (META_MESSAGING_WINDOW_MS + 60 * 60 * 1000));
     expect(canResendFailedMessage(lastLeadMessageAt, NOW)).toBe(false);
+  });
+});
+
+// Mensagem de endereço (📍 + Google Maps + Waze, ver clinic-location.ts)
+// como ÚLTIMO elo da sequência de confirmação de presença.
+describe("dispatchDueMessages — mensagem de endereço como último elo da sequência", () => {
+  const ADDRESS_TEXT = "📍 Av. Paulista, 1578\nGoogle Maps: https://maps.app.goo.gl/x\nWaze: https://waze.com/ul?ll=-23.5,-46.6&navigate=yes";
+
+  function buildFinalWithAddress() {
+    return buildMessage({
+      id: "msg-final-1",
+      content: FINAL_TEXT,
+      pendingAttendanceStep: encodePendingAttendanceStep({
+        next: "attendance",
+        remaining: ["address"],
+        mediaUrl: null,
+        tipText: TIP_TEXT,
+        finalText: FINAL_TEXT,
+        addressText: ADDRESS_TEXT,
+        appointmentId: APPOINTMENT_ID,
+        scheduledAtMs: SCHEDULED_AT_MS,
+      }),
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    const claimed = new Set<string>();
+    messageUpdateManyMock.mockImplementation(async (args: { where?: { id?: string }; data?: Record<string, unknown> }) => {
+      const key = `${args?.where?.id}:${args?.data?.status === "SENDING" ? "s" : "p"}`;
+      if (claimed.has(key)) return { count: 0 };
+      claimed.add(key);
+      return { count: 1 };
+    });
+    messageCreateMock.mockImplementation(async (args: { data: Record<string, unknown> }) => ({ id: "created-1", ...args.data }));
+    conversationFindUniqueMock.mockResolvedValue({ status: "ACTIVE" });
+    appointmentFindUniqueMock.mockResolvedValue({ status: "SCHEDULED", scheduledAt: new Date(SCHEDULED_AT_MS) });
+    sendInstagramMessageMock.mockResolvedValue({ messageId: "ig-msg-1" });
+    messageUpdateMock.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("frase final enviada cria a mensagem de endereço (10s depois), depois de reivindicar a trava", async () => {
+    claimAddressMessageMock.mockResolvedValue(true);
+    messageFindManyMock.mockResolvedValueOnce([buildFinalWithAddress()]);
+
+    const result = await dispatchDueMessages();
+
+    expect(result.sent).toBe(1);
+    expect(claimAddressMessageMock).toHaveBeenCalledWith(expect.anything(), {
+      appointmentId: APPOINTMENT_ID,
+      conversationId: "conv-1",
+      content: ADDRESS_TEXT,
+      now: expect.any(Date),
+    });
+    expect(messageCreateMock).toHaveBeenCalledTimes(1);
+    const createCall = messageCreateMock.mock.calls[0]![0];
+    expect(createCall.data.content).toBe(ADDRESS_TEXT);
+    expect(createCall.data.mediaUrl).toBeUndefined();
+    expect(createCall.data.pendingAttendanceStep).toBeNull();
+    const sentAt: Date = messageUpdateMock.mock.calls[0]![0].data.sentAt;
+    expect(createCall.data.scheduledFor.getTime()).toBe(sentAt.getTime() + 10_000);
+  });
+
+  it("trava recusada (já enviado, mesma mensagem na conversa ou fora da janela de 24h): não cria nada", async () => {
+    claimAddressMessageMock.mockResolvedValue(false);
+    messageFindManyMock.mockResolvedValueOnce([buildFinalWithAddress()]);
+
+    const result = await dispatchDueMessages();
+
+    expect(result.sent).toBe(1);
+    expect(messageCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("remarcado no meio da sequência: pula a frase final (dia errado) mas ainda manda o endereço", async () => {
+    claimAddressMessageMock.mockResolvedValue(true);
+    appointmentFindUniqueMock.mockResolvedValue({ status: "SCHEDULED", scheduledAt: new Date(SCHEDULED_AT_MS + 86_400_000) });
+    messageFindManyMock.mockResolvedValueOnce([
+      buildMessage({
+        id: "msg-tip-2",
+        content: TIP_TEXT,
+        pendingAttendanceStep: encodePendingAttendanceStep({
+          next: "attendance",
+          remaining: ["final", "address"],
+          mediaUrl: null,
+          tipText: TIP_TEXT,
+          finalText: FINAL_TEXT,
+          addressText: ADDRESS_TEXT,
+          appointmentId: APPOINTMENT_ID,
+          scheduledAtMs: SCHEDULED_AT_MS,
+        }),
+      }),
+    ]);
+
+    await dispatchDueMessages();
+
+    expect(messageCreateMock).toHaveBeenCalledTimes(1);
+    expect(messageCreateMock.mock.calls[0]![0].data.content).toBe(ADDRESS_TEXT);
+  });
+
+  it("cafezinho com endereço depois da final: cria a final levando o endereço como próximo elo", async () => {
+    messageFindManyMock.mockResolvedValueOnce([
+      buildMessage({
+        id: "msg-tip-3",
+        content: TIP_TEXT,
+        pendingAttendanceStep: encodePendingAttendanceStep({
+          next: "attendance",
+          remaining: ["final", "address"],
+          mediaUrl: null,
+          tipText: TIP_TEXT,
+          finalText: FINAL_TEXT,
+          addressText: ADDRESS_TEXT,
+          appointmentId: APPOINTMENT_ID,
+          scheduledAtMs: SCHEDULED_AT_MS,
+        }),
+      }),
+    ]);
+
+    await dispatchDueMessages();
+
+    const createCall = messageCreateMock.mock.calls[0]![0];
+    expect(createCall.data.content).toBe(FINAL_TEXT);
+    expect(JSON.parse(createCall.data.pendingAttendanceStep)).toMatchObject({ remaining: ["address"], addressText: ADDRESS_TEXT });
+    expect(claimAddressMessageMock).not.toHaveBeenCalled();
   });
 });

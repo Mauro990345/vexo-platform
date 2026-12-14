@@ -1,3 +1,4 @@
+import { claimAddressMessage } from "@/lib/clinic-location";
 import { prisma } from "@/lib/prisma";
 import { sendInstagramMessage, sendInstagramGenericTemplateCard } from "@/lib/instagram";
 import { sendWhatsappMessage, EvolutionInstanceNotFoundError } from "@/lib/whatsapp";
@@ -517,8 +518,9 @@ async function dispatchOneMessage(
       // um item no meio não muda o delay de quem vem depois.
       // decodePendingAttendanceStep só aceita next:"attendance" com
       // remaining não-vazio — kind nunca é undefined aqui.
-      const [kindOrUndefined, ...rest] = step.remaining;
-      const kind = kindOrUndefined!;
+      const [kindOrUndefined, ...restInitial] = step.remaining;
+      let kind = kindOrUndefined!;
+      let rest = restInitial;
 
       // "final" precisa do mesmo check de sempre, onde quer que caia na
       // cadeia (pode ser o único item, ou vir depois do vídeo/cafezinho):
@@ -535,7 +537,28 @@ async function dispatchOneMessage(
         });
         if (!appointment) return null;
         if (appointment.status !== "SCHEDULED" && appointment.status !== "CONFIRMED") return null;
-        if (appointment.scheduledAt.getTime() !== step.scheduledAtMs) return null;
+        if (appointment.scheduledAt.getTime() !== step.scheduledAtMs) {
+          // Remarcado no meio da sequência: a frase final ("até [dia]")
+          // sairia com o dia errado e não é criada — mas o endereço, se
+          // vier depois dela, continua valendo pro horário novo.
+          if (!rest.includes("address")) return null;
+          kind = "address";
+          rest = [];
+        }
+      }
+
+      // Mensagem de endereço (último elo, ver clinic-location.ts): trava
+      // de "uma vez só" por agendamento, nunca a mesma mensagem duas vezes
+      // na conversa, e só dentro da janela de 24h do Instagram.
+      if (kind === "address") {
+        if (!step.addressText) return null;
+        const claimed = await claimAddressMessage(tx, {
+          appointmentId: step.appointmentId,
+          conversationId: message.conversationId,
+          content: step.addressText,
+          now,
+        });
+        if (!claimed) return null;
       }
 
       const delayMs = ATTENDANCE_ITEM_DELAY_MS[kind];
@@ -544,7 +567,7 @@ async function dispatchOneMessage(
           conversationId: message.conversationId,
           direction: "OUTBOUND",
           sender: "SYSTEM",
-          content: attendanceItemContent(kind, { tipText: step.tipText, finalText: step.finalText }),
+          content: attendanceItemContent(kind, { tipText: step.tipText, finalText: step.finalText, addressText: step.addressText }),
           mediaUrl: kind === "video" ? step.mediaUrl : undefined,
           status: "PENDING",
           scheduledFor: new Date(now.getTime() + delayMs),
@@ -556,6 +579,7 @@ async function dispatchOneMessage(
                   mediaUrl: step.mediaUrl,
                   tipText: step.tipText,
                   finalText: step.finalText,
+                  ...(step.addressText ? { addressText: step.addressText } : {}),
                   appointmentId: step.appointmentId,
                   scheduledAtMs: step.scheduledAtMs,
                 })

@@ -24,6 +24,7 @@ import {
 } from "@/lib/whatsapp-cloud";
 import { saveUploadedAttachment, deleteUploadedAttachment } from "@/lib/uploads";
 import { validateBrazilianPhone } from "@/lib/whatsapp";
+import { isGoogleMapsUrl, resolveGoogleMapsCoordinates } from "@/lib/clinic-location";
 import {
   isValidReturnPeriodDays,
   toggleReactivationCardSent,
@@ -279,6 +280,38 @@ export async function updateClinicSettings(clinicId: string, formData: FormData)
   await requireInternalSession();
 
   const address = String(formData.get("address") ?? "").trim() || null;
+
+  // Link do Google Maps (ver clinic-location.ts) — só links do Google Maps.
+  // Coordenadas extraídas aqui, uma vez, só quando o link muda (ou ainda
+  // não tinham saído) — nunca na hora do envio. Falhar a extração NÃO
+  // impede salvar: a mensagem sai sem Waze e a tela mostra o aviso.
+  const googleMapsUrl = String(formData.get("googleMapsUrl") ?? "").trim() || null;
+  if (googleMapsUrl && !isGoogleMapsUrl(googleMapsUrl)) {
+    throw new Error(
+      "Link do Google Maps inválido: cole um link do Google Maps (google.com/maps, maps.app.goo.gl ou goo.gl/maps)."
+    );
+  }
+  const currentLocation = await prisma.clinic.findUnique({
+    where: { id: clinicId },
+    select: { googleMapsUrl: true, googleMapsLat: true, googleMapsLng: true },
+  });
+  let googleMapsLat: number | null = null;
+  let googleMapsLng: number | null = null;
+  if (googleMapsUrl) {
+    const unchanged =
+      currentLocation?.googleMapsUrl === googleMapsUrl &&
+      currentLocation.googleMapsLat != null &&
+      currentLocation.googleMapsLng != null;
+    if (unchanged) {
+      googleMapsLat = currentLocation.googleMapsLat;
+      googleMapsLng = currentLocation.googleMapsLng;
+    } else {
+      const coords = await resolveGoogleMapsCoordinates(googleMapsUrl);
+      googleMapsLat = coords?.lat ?? null;
+      googleMapsLng = coords?.lng ?? null;
+    }
+  }
+
   const clientWhatsappNumberRaw = String(formData.get("clientWhatsappNumber") ?? "").trim() || null;
   // Mesma validação de Lead.phone (ver saveLeadPhone, conversation-pipeline.ts)
   // — regra de produto: este é o ÚNICO uso de WhatsApp que resta (confirmação
@@ -339,6 +372,9 @@ export async function updateClinicSettings(clinicId: string, formData: FormData)
     where: { id: clinicId },
     data: {
       address,
+      googleMapsUrl,
+      googleMapsLat,
+      googleMapsLng,
       clientWhatsappNumber,
       active,
       fullFaceBonusEnabled,
