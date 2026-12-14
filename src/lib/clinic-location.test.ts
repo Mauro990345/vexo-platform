@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildClinicAddressMessage,
+  buildClinicAddressCard,
+  splitAddressForCard,
+  encodeAddressCard,
+  decodeAddressCard,
   buildWazeUrl,
   claimAddressMessage,
   extractCoordinatesFromMapsUrl,
@@ -138,34 +142,95 @@ describe("mensagem", () => {
     );
   });
 
-  it("endereço + Maps (exatamente como colado) + Waze", () => {
+  it("plano B em texto: endereço + links curtos do VEXO (/m e /w)", () => {
     expect(
-      buildClinicAddressMessage({
-        address: "  Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200 ",
-        googleMapsUrl: "https://maps.app.goo.gl/AbC123",
-        googleMapsLat: -23.561414,
-        googleMapsLng: -46.655881,
-      })
+      buildClinicAddressMessage(
+        {
+          id: "clinic-1",
+          address: "  Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200 ",
+          googleMapsUrl: "https://maps.app.goo.gl/AbC123",
+          googleMapsLat: -23.561414,
+          googleMapsLng: -46.655881,
+        },
+        "https://vexoia.com.br"
+      )
     ).toBe(
       "📍 Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200\n" +
-        "Google Maps: https://maps.app.goo.gl/AbC123\n" +
-        "Waze: https://waze.com/ul?ll=-23.561414,-46.655881&navigate=yes"
+        "Google Maps: https://vexoia.com.br/m/clinic-1\n" +
+        "Waze: https://vexoia.com.br/w/clinic-1"
     );
+  });
+
+  it("sem APP_URL: cai pros links completos", () => {
+    expect(
+      buildClinicAddressMessage(
+        { id: "c", address: "Rua A, 1", googleMapsUrl: "https://maps.app.goo.gl/x", googleMapsLat: -23.5, googleMapsLng: -46.6 },
+        ""
+      )
+    ).toBe("📍 Rua A, 1\nGoogle Maps: https://maps.app.goo.gl/x\nWaze: https://waze.com/ul?ll=-23.5,-46.6&navigate=yes");
   });
 
   it("sem coordenadas: endereço + Maps, sem Waze", () => {
     expect(
-      buildClinicAddressMessage({ address: "Rua A, 1", googleMapsUrl: "https://maps.app.goo.gl/x", googleMapsLat: null, googleMapsLng: null })
-    ).toBe("📍 Rua A, 1\nGoogle Maps: https://maps.app.goo.gl/x");
+      buildClinicAddressMessage(
+        { id: "c", address: "Rua A, 1", googleMapsUrl: "https://maps.app.goo.gl/x", googleMapsLat: null, googleMapsLng: null },
+        "https://vexoia.com.br"
+      )
+    ).toBe("📍 Rua A, 1\nGoogle Maps: https://vexoia.com.br/m/c");
   });
 
   it("sem link: só o endereço; sem endereço: nada (mesmo com link)", () => {
-    expect(buildClinicAddressMessage({ address: "Rua A, 1", googleMapsUrl: null, googleMapsLat: null, googleMapsLng: null })).toBe(
+    expect(buildClinicAddressMessage({ id: "c", address: "Rua A, 1", googleMapsUrl: null, googleMapsLat: null, googleMapsLng: null })).toBe(
       "📍 Rua A, 1"
     );
     expect(
-      buildClinicAddressMessage({ address: " ", googleMapsUrl: "https://maps.app.goo.gl/x", googleMapsLat: 1, googleMapsLng: 1 })
+      buildClinicAddressMessage({ id: "c", address: " ", googleMapsUrl: "https://maps.app.goo.gl/x", googleMapsLat: 1, googleMapsLng: 1 })
     ).toBeNull();
+  });
+});
+
+describe("cartão do endereço (Instagram)", () => {
+  const base = { id: "c", googleMapsUrl: "https://maps.app.goo.gl/x", googleMapsLat: -23.561414, googleMapsLng: -46.655881 };
+
+  it("até 80 caracteres: endereço inteiro no título, botões Maps (link salvo) e Waze (coordenadas)", () => {
+    const card = buildClinicAddressCard({ ...base, address: "Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200" })!;
+    expect(card.title).toBe("Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200");
+    expect(card.subtitle).toBeUndefined();
+    expect(card.imageUrl).toBeUndefined();
+    expect(card.buttons).toEqual([
+      { title: "Abrir no Google Maps", url: "https://maps.app.goo.gl/x" },
+      { title: "Abrir no Waze", url: "https://waze.com/ul?ll=-23.561414,-46.655881&navigate=yes" },
+    ]);
+    expect(card.buttons.every((b) => b.title.length <= 20)).toBe(true);
+  });
+
+  it("acima de 80: rua e número no título, o resto no subtítulo", () => {
+    const address =
+      "Avenida Brigadeiro Faria Lima, 3477, Conjunto 101, Itaim Bibi, São Paulo - SP, 04538-133, Brasil";
+    expect(address.length).toBeGreaterThan(80);
+    expect(splitAddressForCard(address)).toEqual({
+      title: "Avenida Brigadeiro Faria Lima, 3477",
+      subtitle: "Conjunto 101, Itaim Bibi, São Paulo - SP, 04538-133, Brasil",
+    });
+  });
+
+  it("título e subtítulo nunca passam de 80", () => {
+    const long = `${"Rua ".repeat(30)}, 10, ${"Bairro ".repeat(20)}`;
+    const { title, subtitle } = splitAddressForCard(long);
+    expect(title.length).toBeLessThanOrEqual(80);
+    expect((subtitle ?? "").length).toBeLessThanOrEqual(80);
+  });
+
+  it("sem coordenadas: só o botão do Maps; sem link ou sem endereço: sem cartão", () => {
+    expect(buildClinicAddressCard({ ...base, address: "Rua A, 1", googleMapsLat: null, googleMapsLng: null })!.buttons).toHaveLength(1);
+    expect(buildClinicAddressCard({ ...base, address: "Rua A, 1", googleMapsUrl: null })).toBeNull();
+    expect(buildClinicAddressCard({ ...base, address: null })).toBeNull();
+  });
+
+  it("encode/decode ida e volta; JSON inválido vira null", () => {
+    const card = buildClinicAddressCard({ ...base, address: "Rua A, 1" })!;
+    expect(decodeAddressCard(encodeAddressCard(card))).toEqual(card);
+    expect(decodeAddressCard("x")).toBeNull();
   });
 });
 

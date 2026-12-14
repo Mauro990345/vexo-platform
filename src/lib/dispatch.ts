@@ -1,7 +1,7 @@
-import { claimAddressMessage } from "@/lib/clinic-location";
+import { buildClinicAddressCard, claimAddressMessage, decodeAddressCard, encodeAddressCard } from "@/lib/clinic-location";
 import { prisma } from "@/lib/prisma";
 import { sendInstagramMessage, sendInstagramGenericTemplateCard } from "@/lib/instagram";
-import { sendWhatsappMessage, EvolutionInstanceNotFoundError } from "@/lib/whatsapp";
+import { sendWhatsappMessage, sendWhatsappLocation, decodeWhatsappLocation, EvolutionInstanceNotFoundError } from "@/lib/whatsapp";
 import { toPublicUploadUrl } from "@/lib/uploads";
 import { withRetry, RetryableError } from "@/lib/retry";
 import {
@@ -210,6 +210,11 @@ async function dispatchEagerly(message: DueMessage): Promise<void> {
 // Extraída do corpo do `for` de dispatchDueMessages pra ser reaproveitada
 // também pelo despacho antecipado (dispatchEagerly, acima) — mesma lógica,
 // dois chamadores.
+function encodeNullableAddressCard(clinic: Parameters<typeof buildClinicAddressCard>[0]): string | null {
+  const card = buildClinicAddressCard(clinic);
+  return card ? encodeAddressCard(card) : null;
+}
+
 async function dispatchOneMessage(
   message: DueMessage
 ): Promise<{ status: "sent" | "failed" | "skipped"; nextChainLink: NextChainLink }> {
@@ -254,6 +259,7 @@ async function dispatchOneMessage(
         return { status: "failed", nextChainLink: null };
       }
 
+      let whatsappFallbackReason: string | null = null;
       if (message.isAppointmentConfirmation) {
         // Confirmação de agendamento por WhatsApp (ver
         // maybeSendInstagramConfirmationCard/maybeSendWhatsappConfirmation,
@@ -285,13 +291,33 @@ async function dispatchOneMessage(
           },
           { label: `confirmação de agendamento por WhatsApp (mensagem ${message.id})`, maxAttempts: 3 }
         );
+      } else if (message.whatsappLocation) {
+        // Localização nativa (pino no mapa). Se a Evolution não aceitar,
+        // vai o texto curto (`content`) e o motivo fica na tela Status.
+        const location = decodeWhatsappLocation(message.whatsappLocation);
+        try {
+          if (!location) throw new Error("Localização inválida na mensagem.");
+          await sendWhatsappLocation(instanceName, phone, location);
+        } catch (err) {
+          if (err instanceof EvolutionInstanceNotFoundError) throw err;
+          console.error(`[vexo] Localização por WhatsApp (mensagem ${message.id}) falhou — indo em texto:`, err);
+          whatsappFallbackReason = `Localização recusada pelo WhatsApp (Evolution); enviada em texto. ${err instanceof Error ? err.message : String(err)}`;
+          await sendWhatsappMessage(instanceName, phone, message.content);
+        }
       } else {
         await sendWhatsappMessage(instanceName, phone, message.content);
       }
 
       const sentAtWhatsapp = new Date();
       await prisma.$transaction([
-        prisma.message.update({ where: { id: message.id }, data: { status: "SENT", sentAt: sentAtWhatsapp } }),
+        prisma.message.update({
+          where: { id: message.id },
+          data: {
+            status: "SENT",
+            sentAt: sentAtWhatsapp,
+            ...(whatsappFallbackReason ? { fallbackReason: whatsappFallbackReason.slice(0, 2000) } : {}),
+          },
+        }),
         prisma.conversation.update({
           where: { id: message.conversationId },
           data: {
@@ -336,6 +362,8 @@ async function dispatchOneMessage(
       INSTAGRAM_CONFIRMATION_CARD_ENABLED && message.instagramConfirmationCard
         ? decodeInstagramConfirmationCard(message.instagramConfirmationCard)
         : null;
+    const addressCard = message.addressCard ? decodeAddressCard(message.addressCard) : null;
+    let fallbackReason: string | null = null;
     let result: { messageId: string };
     if (clinicContactCard) {
       try {
@@ -375,6 +403,29 @@ async function dispatchOneMessage(
             `caindo pro mesmo texto da confirmação por WhatsApp, em texto normal:`,
           cardErr
         );
+        result = await sendInstagramMessage({
+          accessTokenEnc: igAccount.accessTokenEnc,
+          igUserId: igAccount.igUserId,
+          recipientIgScopedId: message.conversation.lead.igScopedId,
+          text: message.content,
+        });
+      }
+    } else if (addressCard) {
+      // Cartão do endereço (Google Maps/Waze). Se a Meta recusar, vai o
+      // texto (`content`, com links curtos) e o motivo fica na tela Status.
+      try {
+        result = await sendInstagramGenericTemplateCard({
+          accessTokenEnc: igAccount.accessTokenEnc,
+          igUserId: igAccount.igUserId,
+          recipientIgScopedId: message.conversation.lead.igScopedId,
+          title: addressCard.title,
+          subtitle: addressCard.subtitle,
+          imageUrl: addressCard.imageUrl,
+          buttons: addressCard.buttons,
+        });
+      } catch (cardErr) {
+        console.error(`[vexo] Cartão do endereço (mensagem ${message.id}) recusado pela Graph API — indo em texto:`, cardErr);
+        fallbackReason = `Cartão do endereço recusado pelo Instagram; enviado em texto. ${cardErr instanceof Error ? cardErr.message : String(cardErr)}`;
         result = await sendInstagramMessage({
           accessTokenEnc: igAccount.accessTokenEnc,
           igUserId: igAccount.igUserId,
@@ -447,7 +498,7 @@ async function dispatchOneMessage(
       }
       await tx.message.update({
         where: { id: message.id },
-        data: { status: "SENT", sentAt: now, igMessageId: result.messageId },
+        data: { status: "SENT", sentAt: now, igMessageId: result.messageId, ...(fallbackReason ? { fallbackReason: fallbackReason.slice(0, 2000) } : {}) },
       });
       await tx.conversation.update({
         where: { id: message.conversationId },
@@ -569,6 +620,7 @@ async function dispatchOneMessage(
           sender: "SYSTEM",
           content: attendanceItemContent(kind, { tipText: step.tipText, finalText: step.finalText, addressText: step.addressText }),
           mediaUrl: kind === "video" ? step.mediaUrl : undefined,
+          addressCard: kind === "address" ? encodeNullableAddressCard(message.conversation.clinic) : undefined,
           status: "PENDING",
           scheduledFor: new Date(now.getTime() + delayMs),
           pendingAttendanceStep:

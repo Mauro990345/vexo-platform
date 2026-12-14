@@ -2005,3 +2005,11 @@ na tela (rótulo `text-xs text-vexo-muted`, campo `rounded-lg` com `px-2.5 py-1.
 `text-caption text-vexo-muted`) — nada maior nem mais espaçado. Quando o link está preenchido mas
 não deu pra ler a localização (sem Waze), aparece só uma linha de aviso pequena embaixo do campo,
 em `text-caption text-vexo-warning` (cor de alerta que já existe, sem fundo nem caixa).
+
+## Tela Status — "Enviadas pelo plano B"
+
+Lista nova na tela Status da clínica, logo antes de "Falharam ao enviar": mensagens entregues pelo
+plano B em texto (cartão do endereço recusado pelo Instagram ou localização recusada pelo WhatsApp),
+últimos 7 dias. Mesmo cartão das falhas (`rounded-xl border-vexo-border bg-vexo-surface p-3
+text-xs`), mas o motivo vai em caixa âmbar (`vexo-warning`), não vermelha: a mensagem chegou, só não
+no formato principal. Sem botões.

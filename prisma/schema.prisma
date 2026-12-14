@@ -983,6 +983,19 @@ model Message {
   // manda `content` como texto normal em vez do cartão, nunca os dois.
   instagramConfirmationCard String? @db.Text
 
+  // Cartão do endereço da clínica no Instagram (Generic Template com botões
+  // Google Maps/Waze, ver AddressCard em clinic-location.ts). `content` é o
+  // plano B em texto, com links curtos /m/<id> e /w/<id>.
+  addressCard String? @db.Text
+
+  // Localização nativa do WhatsApp (pino no mapa, ver WhatsappLocation em
+  // whatsapp.ts). `content` é o plano B em texto.
+  whatsappLocation String? @db.Text
+
+  // Motivo de ter saído pelo plano B (cartão/localização recusados) —
+  // mensagem foi entregue (SENT), mas a falha aparece na tela Status.
+  fallbackReason String? @db.Text
+
   createdAt DateTime @default(now())
   // Usado só pra detectar uma mensagem presa em SENDING (processo do
   // worker derrubado no meio do envio, antes de conseguir marcar SENT ou
@@ -1053,6 +1066,10 @@ model Appointment {
   // src/lib/clinic-location.ts e o elo "address" da sequência de
   // confirmação de presença, dispatch.ts).
   addressMessageSentAt        DateTime?
+  // Remarcação de um agendamento cuja sequência de presença já saiu:
+  // aguardando a confirmação do lead pra mandar SÓ a frase final com o dia
+  // novo (ver fireAttendanceConfirmationSequence). Null fora disso.
+  rescheduleFinalPendingAt    DateTime?
   // OBSOLETO (não removido da coluna de propósito — só parou de ser
   // escrito/lido no fluxo novo, ver comentário grande em
   // fireAttendanceConfirmationSequence, conversation-pipeline.ts, pra

@@ -305,10 +305,14 @@ export async function sendInstagramGenericTemplateCard(params: {
   igUserId: string;
   recipientIgScopedId: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
+  imageUrl?: string;
   button?: { title: string; url: string };
+  // Até 3 botões (limite da Meta). Tem prioridade sobre `button`.
+  buttons?: { title: string; url: string }[];
 }): Promise<{ messageId: string }> {
   const accessToken = decryptToken(params.accessTokenEnc);
+  const buttons = params.buttons ?? (params.button ? [params.button] : []);
 
   const message = {
     attachment: {
@@ -318,9 +322,10 @@ export async function sendInstagramGenericTemplateCard(params: {
         elements: [
           {
             title: params.title,
-            subtitle: params.subtitle,
-            ...(params.button
-              ? { buttons: [{ type: "web_url", url: params.button.url, title: params.button.title }] }
+            ...(params.subtitle ? { subtitle: params.subtitle } : {}),
+            ...(params.imageUrl ? { image_url: params.imageUrl } : {}),
+            ...(buttons.length > 0
+              ? { buttons: buttons.slice(0, 3).map((b) => ({ type: "web_url", url: b.url, title: b.title })) }
               : {}),
           },
         ],

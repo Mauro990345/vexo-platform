@@ -38,6 +38,8 @@ import {
   formatDateTimeLabel,
   sendWhatsappMessage,
   formatQualifiedLeadAlert,
+  encodeWhatsappLocation,
+  type WhatsappLocation,
 } from "@/lib/whatsapp";
 import {
   cancelPendingFollowUp,
@@ -63,7 +65,7 @@ import { findMostRecentNoShowAppointment, buildNoShowReplyContext, buildColdLead
 import { parseBrazilLocalDateTime, formatAsBrazilLocalDateTime, startOfBrazilDay } from "@/lib/timezone";
 import { resolveBatchTimestamps } from "@/lib/message-batch-timestamps";
 import { withConversationLock } from "@/lib/conversation-lock";
-import { buildClinicAddressMessage, claimAddressMessage } from "@/lib/clinic-location";
+import { buildClinicAddressCard, buildClinicAddressMessage, claimAddressMessage, encodeAddressCard } from "@/lib/clinic-location";
 
 export { toChatHistory } from "@/lib/chat-history";
 
@@ -2047,14 +2049,25 @@ export async function handleInboundInstagramMessage(
   // (ver decisão grande nesta mesma investigação) — a IA continua
   // respondendo normalmente a qualquer outra coisa que o lead tenha dito
   // junto da confirmação.
+  // Remarcação com sequência já enviada: o que vai sair é só a frase final.
+  const attendanceFlags = pendingAttendanceCheck?.finalOnly
+    ? { introEnabled: false, videoEnabled: false, tipEnabled: false, finalEnabled: clinic.attendanceFinalEnabled }
+    : {
+        introEnabled: clinic.confirmationVideoCaptionEnabled,
+        videoEnabled: clinic.confirmationVideoEnabled,
+        tipEnabled: clinic.attendanceTipEnabled,
+        finalEnabled: clinic.attendanceFinalEnabled,
+      };
   const attendanceConfirmedContext = buildAttendanceConfirmedContext(
     pendingAttendanceCheck?.decision,
-    {
-      introEnabled: clinic.confirmationVideoCaptionEnabled,
-      videoEnabled: clinic.confirmationVideoEnabled,
-      tipEnabled: clinic.attendanceTipEnabled,
-      finalEnabled: clinic.attendanceFinalEnabled,
-    },
+    attendanceFlags,
+    Boolean(clinic.confirmationVideoUrl)
+  );
+  // O silêncio da IA (SEM_RESPOSTA) só vale quando o CÓDIGO detectou a
+  // confirmação de presença e o sistema vai mandar a frase final.
+  const aiSilenceAllowed = shouldSuppressAiFarewell(
+    pendingAttendanceCheck?.decision,
+    attendanceFlags,
     Boolean(clinic.confirmationVideoUrl)
   );
 
@@ -2116,7 +2129,7 @@ export async function handleInboundInstagramMessage(
       ? buildSellerTransferConfirmedContext(Boolean(conversation.sellerTransferConfirmedAt))
       : null;
 
-  const reply = await generateLeadReply({
+  const replyParams: Parameters<typeof generateLeadReply>[0] = {
     // Separados (não mais concatenados numa string só) pra permitir prompt
     // caching: basePrompt é estável por clínica, dateTimeContext muda a
     // cada mensagem — ver cache_control em generateLeadReply, anthropic.ts.
@@ -2375,13 +2388,23 @@ export async function handleInboundInstagramMessage(
         const leadPhoneForEvent = capturedLeadPhone ?? lead.phone;
 
         try {
-          if (existingAppointment) {
-            if (existingAppointment.scheduledAt.getTime() !== start.getTime()) {
-              if (existingAppointment.googleEventId) {
-                await updateCalendarEvent(clinic.id, existingAppointment.googleEventId, start.toISOString());
+          // AGENDAMENTO NOVO x REMARCAÇÃO (decisão de produto):
+          // - remarcação = a conversa já tem um agendamento ativo cujo
+          //   horário AINDA NÃO PASSOU, e a pessoa muda dia/horário. Move o
+          //   mesmo agendamento; se a sequência de presença já tinha saído,
+          //   marca rescheduleFinalPendingAt pra mandar SÓ a frase final
+          //   com o dia novo (ver fireAttendanceConfirmationSequence).
+          // - agendamento novo = nenhum agendamento ativo, ou o ativo já
+          //   ficou no passado. Cria outro agendamento, com a sequência
+          //   inteira liberada (travas novas, zeradas).
+          const reschedulable = findReschedulableAppointment(existingAppointment, new Date());
+          if (reschedulable) {
+            if (reschedulable.scheduledAt.getTime() !== start.getTime()) {
+              if (reschedulable.googleEventId) {
+                await updateCalendarEvent(clinic.id, reschedulable.googleEventId, start.toISOString());
               }
               await prisma.appointment.update({
-                where: { id: existingAppointment.id },
+                where: { id: reschedulable.id },
                 data: {
                   scheduledAt: start,
                   // Reinicia a espera pela pergunta de presença pro horário
@@ -2394,6 +2417,7 @@ export async function handleInboundInstagramMessage(
                   // então não precisa condicionar esta escrita a ela.
                   attendancePromptSentAt: new Date(),
                   scheduleConfirmedAt: new Date(),
+                  rescheduleFinalPendingAt: reschedulable.confirmationVideoSentAt ? new Date() : null,
                 },
               });
             }
@@ -2605,7 +2629,22 @@ export async function handleInboundInstagramMessage(
         return { offered: true as const };
       },
     },
-  });
+  };
+  let reply = await generateLeadReply(replyParams);
+  // SEM_RESPOSTA sem a confirmação de presença detectada pelo código: não
+  // aceita o silêncio. Pede de novo, uma vez, avisando que precisa
+  // responder; se insistir, sai a mensagem neutra de sempre (truncated).
+  if (!aiSilenceAllowed && !reply.truncated && reply.text.trim().toUpperCase() === NO_AI_REPLY_SIGNAL) {
+    console.warn(`[vexo] IA respondeu ${NO_AI_REPLY_SIGNAL} sem confirmação de presença detectada (conversa ${conversation.id}) — pedindo resposta de novo.`);
+    reply = await generateLeadReply({
+      ...replyParams,
+      contextNote: [
+        replyParams.contextNote,
+        `[Neste turno o sinal de "sem resposta" NÃO vale: responda ao lead normalmente, com uma mensagem curta.]`,
+      ].join("\n\n"),
+    });
+    if (reply.text.trim().toUpperCase() === NO_AI_REPLY_SIGNAL) reply = { ...reply, truncated: true };
+  }
   console.log(`[vexo:timing] generateLeadReply levou ${Date.now() - pipelineStartedAt}ms no total (desde o início do processamento deste evento, inclui classifyConversation)`);
 
   // firstMessage (não lastMessage) de propósito: reflete o tempo real que o
@@ -2680,7 +2719,10 @@ export async function handleInboundInstagramMessage(
   // Nunca se aplica junto de truncated/isGoogleCalendarFailure (esses dois
   // já descartam reply.text por completo com sua própria mensagem fixa).
   const isNoAiReplySignal =
-    !reply.truncated && !isGoogleCalendarFailure && reply.text.trim().toUpperCase() === NO_AI_REPLY_SIGNAL;
+    aiSilenceAllowed &&
+    !reply.truncated &&
+    !isGoogleCalendarFailure &&
+    reply.text.trim().toUpperCase() === NO_AI_REPLY_SIGNAL;
 
   // Pedido explícito: quando a IA envia foto de resultado neste turno, o
   // lead recebe SOMENTE a legenda cadastrada + a foto — o texto livre que
@@ -3001,6 +3043,7 @@ export async function maybeSendInstagramAddressMessage(params: { clinicId: strin
 
   const content = buildClinicAddressMessage(clinic);
   if (!content) return;
+  const addressCard = buildClinicAddressCard(clinic);
 
   const appointment = await prisma.appointment.findFirst({
     where: { conversationId: params.conversationId, status: { in: ["SCHEDULED", "CONFIRMED"] } },
@@ -3031,6 +3074,7 @@ export async function maybeSendInstagramAddressMessage(params: { clinicId: strin
         direction: "OUTBOUND",
         sender: "SYSTEM",
         content,
+        addressCard: addressCard ? encodeAddressCard(addressCard) : null,
         status: "PENDING",
         scheduledFor: new Date(after + ATTENDANCE_ADDRESS_DELAY_MS),
       },
@@ -3076,17 +3120,19 @@ export function buildCalendarEventDescription(params: { leadName: string; leadPh
 export async function checkPendingAttendanceReply(params: {
   conversationId: string;
   recentHistory: ChatTurn[];
-}): Promise<{ appointmentId: string; decision: AttendanceReplyDecision } | null> {
+}): Promise<{ appointmentId: string; decision: AttendanceReplyDecision; finalOnly: boolean } | null> {
   const pendingAttendanceAppointment = await prisma.appointment.findFirst({
     where: {
       conversationId: params.conversationId,
       status: { in: ["SCHEDULED", "CONFIRMED"] },
       attendancePromptSentAt: { not: null },
-      confirmationVideoSentAt: null,
+      // Sequência inteira ainda não saiu, OU remarcação esperando só a frase final.
+      OR: [{ confirmationVideoSentAt: null }, { rescheduleFinalPendingAt: { not: null } }],
     },
     orderBy: { createdAt: "desc" },
   });
   if (!pendingAttendanceAppointment) return null;
+  const finalOnly = Boolean(pendingAttendanceAppointment.confirmationVideoSentAt);
 
   // classifyAttendanceReply (anthropic.ts) substitui a antiga tool
   // confirm_attendance — classifica a resposta do lead em
@@ -3100,7 +3146,7 @@ export async function checkPendingAttendanceReply(params: {
   // responder). Mesmo comportamento seguro de sempre, só que decidido mais
   // cedo no turno.
   const decision = await classifyAttendanceReply(params.recentHistory);
-  return { appointmentId: pendingAttendanceAppointment.id, decision };
+  return { appointmentId: pendingAttendanceAppointment.id, decision, finalOnly };
 }
 
 // Aplica a decisão já calculada por checkPendingAttendanceReply — nunca
@@ -3345,11 +3391,43 @@ export async function fireAttendanceConfirmationSequence(params: {
     // contra o qual a frase final (último elo, ver dispatch.ts) confere se
     // o agendamento foi remarcado nesse meio-tempo, antes de decidir se
     // ainda faz sentido mandar "até [dia]".
-    prisma.appointment.findUnique({ where: { id: params.appointmentId }, select: { scheduledAt: true } }),
+    prisma.appointment.findUnique({
+      where: { id: params.appointmentId },
+      select: { scheduledAt: true, confirmationVideoSentAt: true, rescheduleFinalPendingAt: true },
+    }),
   ]);
   if (!conversation?.lead.phone) return false;
   if (!appointment) return false; // defensivo — appointmentId sempre vem de uma query que já filtra agendamento existente
   if (!clinic) return false;
+
+  // Remarcação de um agendamento que já recebeu a sequência: NÃO reenvia
+  // nada da sequência, só a frase final com o dia novo ("Perfeito. Até
+  // [dia]."). Trava própria (rescheduleFinalPendingAt), uma vez por remarcação.
+  if (appointment.confirmationVideoSentAt) {
+    if (!appointment.rescheduleFinalPendingAt || !clinic.attendanceFinalEnabled) return false;
+    const finalClaim = await prisma.appointment.updateMany({
+      where: { id: params.appointmentId, rescheduleFinalPendingAt: { not: null } },
+      data: { rescheduleFinalPendingAt: null },
+    });
+    if (finalClaim.count !== 1) return false;
+    const latestPending = await prisma.message.findFirst({
+      where: { conversationId: params.conversationId, direction: "OUTBOUND", status: "PENDING" },
+      orderBy: [{ scheduledFor: "desc" }, { id: "desc" }],
+      select: { scheduledFor: true },
+    });
+    const after = Math.max(Date.now(), latestPending?.scheduledFor?.getTime() ?? 0);
+    await prisma.message.create({
+      data: {
+        conversationId: params.conversationId,
+        direction: "OUTBOUND",
+        sender: "SYSTEM",
+        content: resolveAttendanceFinalMessage(clinic.attendanceFinalMessage, appointment.scheduledAt, new Date()),
+        status: "PENDING",
+        scheduledFor: new Date(after + ATTENDANCE_VIDEO_INTRO_DELAY_MS),
+      },
+    });
+    return true;
+  }
 
   // Nenhum item marcado pra enviar (ou vídeo marcado mas sem arquivo —
   // checado de novo aqui, defensivo) — não é erro, só significa "nada pra
@@ -3489,7 +3567,8 @@ export async function processAttendanceConfirmationTimeouts(): Promise<{ fired: 
     where: {
       status: { in: ["SCHEDULED", "CONFIRMED"] },
       attendancePromptSentAt: { not: null, lte: threshold },
-      confirmationVideoSentAt: null,
+      // Sequência inteira ainda não saiu, OU remarcação esperando só a frase final.
+      OR: [{ confirmationVideoSentAt: null }, { rescheduleFinalPendingAt: { not: null } }],
       conversation: { status: { notIn: ["NEEDS_HUMAN", "LOST"] } },
     },
     select: { id: true, clinicId: true, conversationId: true },
@@ -3556,6 +3635,33 @@ export async function processAttendanceConfirmationTimeouts(): Promise<{ fired: 
 // quando ainda não há o que mandar (sem agendamento ativo, sem telefone,
 // ou clínica sem WhatsApp conectado) — mesmo padrão de
 // fireAttendanceConfirmationSequence, chamada do mesmo único call site.
+// Agendamento novo x remarcação (ver scheduleAppointment): só é
+// remarcação quando o agendamento ativo da conversa ainda não aconteceu.
+// Um ativo que já ficou no passado não é remarcado — o novo horário vira
+// outro agendamento, com sequência própria.
+export function findReschedulableAppointment<T extends { scheduledAt: Date }>(existing: T | null, now: Date): T | null {
+  return existing && existing.scheduledAt.getTime() > now.getTime() ? existing : null;
+}
+
+// Pino do WhatsApp com as coordenadas do link do Maps salvo na conta. Null
+// sem endereço ou sem coordenadas (a confirmação já leva o endereço).
+// fallbackText: plano B em texto, se a Evolution recusar a localização.
+export function buildWhatsappClinicLocation(clinic: {
+  name: string;
+  address: string | null;
+  googleMapsUrl: string | null;
+  googleMapsLat: number | null;
+  googleMapsLng: number | null;
+}): { location: WhatsappLocation; fallbackText: string } | null {
+  const address = clinic.address?.trim();
+  if (!address || clinic.googleMapsLat == null || clinic.googleMapsLng == null) return null;
+  const mapsUrl = clinic.googleMapsUrl?.trim();
+  return {
+    location: { latitude: clinic.googleMapsLat, longitude: clinic.googleMapsLng, name: clinic.name, address },
+    fallbackText: [`📍 ${address}`, ...(mapsUrl ? [`Google Maps: ${mapsUrl}`] : [])].join("\n"),
+  };
+}
+
 async function maybeSendWhatsappConfirmation(params: { clinicId: string; conversationId: string }) {
   const appointment = await prisma.appointment.findFirst({
     where: { conversationId: params.conversationId, status: { in: ["SCHEDULED", "CONFIRMED"] } },
@@ -3578,6 +3684,7 @@ async function maybeSendWhatsappConfirmation(params: { clinicId: string; convers
   // defensivo caso o lead tenha informado só um nome de uma palavra
   // estranha ou algo inesperado.
   const leadFirstName = conversation.lead.name?.trim().split(/\s+/)[0] || "tudo bem";
+  const location = clinic.accountType === "CLINIC" ? buildWhatsappClinicLocation(clinic) : null;
 
   // "Backfill" do evento do Google Calendar — cobre o caso comum de
   // schedule_appointment ser confirmado ANTES do telefone chegar (a
@@ -3617,6 +3724,24 @@ async function maybeSendWhatsappConfirmation(params: { clinicId: string; convers
         scheduledFor: new Date(),
       },
     }),
+    // Localização nativa logo depois da confirmação — mesma transação, então
+    // sai uma vez só por agendamento (whatsappConfirmationSentAt).
+    ...(location
+      ? [
+          prisma.message.create({
+            data: {
+              conversationId: params.conversationId,
+              direction: "OUTBOUND",
+              sender: "SYSTEM",
+              channel: "WHATSAPP",
+              content: location.fallbackText,
+              whatsappLocation: encodeWhatsappLocation(location.location),
+              status: "PENDING",
+              scheduledFor: new Date(Date.now() + ATTENDANCE_ADDRESS_DELAY_MS),
+            },
+          }),
+        ]
+      : []),
     prisma.appointment.update({
       where: { id: appointment.id },
       data: { whatsappConfirmationSentAt: new Date() },

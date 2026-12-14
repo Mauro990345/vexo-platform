@@ -73,6 +73,7 @@ export default async function ClinicStatusPage({ params }: { params: { id: strin
     noShowStepsCount,
     followUpSettings,
     webhookLogs,
+    recentFallbacks,
   ] = await Promise.all([
     prisma.message.findMany({
       where: {
@@ -120,6 +121,18 @@ export default async function ClinicStatusPage({ params }: { params: { id: strin
           take: 50,
         })
       : Promise.resolve(null),
+    // Enviadas pelo plano B (cartão do endereço no Instagram ou localização
+    // no WhatsApp recusados) — entregues em texto, mas a falha fica visível.
+    prisma.message.findMany({
+      where: {
+        fallbackReason: { not: null },
+        conversation: { clinicId: clinic.id },
+        createdAt: { gte: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000) },
+      },
+      include: { conversation: { include: { lead: true } } },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
   ]);
 
   return (
@@ -370,6 +383,37 @@ export default async function ClinicStatusPage({ params }: { params: { id: strin
                 ))}
               </div>
             </>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <h3 className="text-card font-medium text-vexo-fg">Enviadas pelo plano B, últimos 7 dias ({recentFallbacks.length})</h3>
+          {recentFallbacks.length === 0 ? (
+            <p className="rounded-lg border border-vexo-border bg-vexo-surface p-3 text-xs text-vexo-muted">
+              Nenhum cartão de endereço ou localização recusado.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {recentFallbacks.map((m) => (
+                <div key={m.id} className="rounded-xl border border-vexo-border bg-vexo-surface p-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-vexo-muted">
+                    <span className="font-medium text-vexo-fg">
+                      {m.conversation.lead.name ?? m.conversation.lead.igUsername ?? "lead sem nome"}
+                    </span>
+                    <span>·</span>
+                    <span>{m.channel === "WHATSAPP" ? "WhatsApp" : "Instagram"}</span>
+                    <span>·</span>
+                    <LocalDateTime iso={m.createdAt.toISOString()} />
+                    <Link href={`/crm/conversas/${m.conversationId}`} className="ml-auto underline hover:text-vexo-fg">
+                      Ver conversa
+                    </Link>
+                  </div>
+                  <p className="mt-1.5 rounded-lg border border-vexo-warning/30 bg-vexo-warning/10 p-2 text-vexo-warning">
+                    {m.fallbackReason}
+                  </p>
+                </div>
+              ))}
+            </div>
           )}
         </div>
 

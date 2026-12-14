@@ -1,0 +1,15 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { isGoogleMapsUrl } from "@/lib/clinic-location";
+
+export const dynamic = "force-dynamic";
+
+// Link curto do Google Maps da clínica (plano B em texto do cartão de
+// endereço no Instagram). Mesmo padrão de /c/[id].
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  const appUrl = process.env.APP_URL ?? "";
+  const clinic = await prisma.clinic.findUnique({ where: { id: params.id }, select: { googleMapsUrl: true } });
+  const mapsUrl = clinic?.googleMapsUrl?.trim();
+  if (!mapsUrl || !isGoogleMapsUrl(mapsUrl)) return NextResponse.redirect(`${appUrl}/login`, 302);
+  return NextResponse.redirect(mapsUrl, 302);
+}
