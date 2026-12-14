@@ -737,6 +737,39 @@ export type InboundInstagramEvent = {
 // o mesmo padrão já usado por toChatHistory (re-exportado no topo deste
 // arquivo): expõe uma função internamente pura o bastante pra testar
 // isolada, sem precisar montar todo o resto de handleInboundInstagramMessage.
+// Instrução sobre o WhatsApp do lead (vai no bloco de contexto da IA).
+// Já confirmado NESTA conversa: não pede de novo, nem numa remarcação, e
+// cita o final do número salvo. Ainda não confirmado: pede antes de agendar
+// (um número de outra conversa antiga nunca dispensa a pergunta — a pessoa
+// do outro lado pode ser outra, ex.: filha usando o Instagram da mãe).
+export function buildLeadWhatsappInstruction(confirmedThisConversation: boolean, savedPhone: string | null): string {
+  const lastDigits = savedPhone?.replace(/\D/g, "").slice(-4);
+  if (confirmedThisConversation && lastDigits) {
+    return (
+      `WhatsApp do lead NESTA conversa: já confirmado (termina em ${lastDigits}). Não peça o WhatsApp de novo, ` +
+      `inclusive numa remarcação — use o número salvo e siga direto pro agendamento.`
+    );
+  }
+  return (
+    `WhatsApp do lead NESTA conversa: AINDA NÃO confirmado. Peça o WhatsApp antes de confirmar o agendamento, ` +
+    `mesmo que o lead já tenha informado um número em outra conversa antiga — a pessoa do outro lado pode ser ` +
+    `diferente (ex.: filha usando o Instagram da mãe). Assim que ele informar, chame save_lead_phone ` +
+    `imediatamente. schedule_appointment recusa confirmar sem o WhatsApp confirmado nesta mesma conversa (pode ` +
+    `ser na mesma mensagem em que você pergunta o nome, ou logo antes/depois).`
+  );
+}
+
+// Registro enxuto de cada consulta da IA à agenda (o que pediu e o que
+// veio), nos logs do Railway — filtrar por "[vexo:agenda]".
+export function logAgendaCheck(
+  tool: "check_availability" | "schedule_appointment",
+  conversationId: string,
+  requested: string,
+  outcome: string
+): void {
+  console.log(`[vexo:agenda] ${tool} conversa=${conversationId} pediu=${requested} -> ${outcome}`);
+}
+
 export function buildAvailabilityCheck(
   clinicId: string,
   conversationId: string,
@@ -749,6 +782,7 @@ export function buildAvailabilityCheck(
       dateFrom = parseBrazilLocalDateTime(dateFromLocal).toISOString();
       dateTo = parseBrazilLocalDateTime(dateToLocal).toISOString();
     } catch (err) {
+      logAgendaCheck("check_availability", conversationId, `${dateFromLocal}..${dateToLocal}`, "datas inválidas");
       return { error: err instanceof Error ? err.message : "Datas inválidas." };
     }
 
@@ -787,6 +821,7 @@ export function buildAvailabilityCheck(
       slots = await checkAvailability(clinicId, dateFrom, dateTo);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Erro ao consultar o Google Calendar.";
+      logAgendaCheck("check_availability", conversationId, `${dateFromLocal}..${dateToLocal}`, `erro do Google: ${message}`);
       onGoogleFailure(`Falha ao consultar disponibilidade no Google Calendar (check_availability): ${message}`);
       return {
         error:
@@ -809,11 +844,11 @@ export function buildAvailabilityCheck(
       ...(ownAppointment ? { ownAppointmentLocal: formatAsBrazilLocalDateTime(ownAppointment.scheduledAt) } : {}),
     };
 
-    console.log(
-      `[vexo:calendar] check_availability conversationId=${conversationId} ` +
-        `dateFromLocal=${dateFromLocal} dateToLocal=${dateToLocal} dateFromUtc=${dateFrom} dateToUtc=${dateTo} ` +
-        `slots=${JSON.stringify(result.slots)} ownAppointmentLocal=${result.ownAppointmentLocal ?? "n/a"} ` +
-        `ownAppointmentUtc=${ownAppointment?.scheduledAt.toISOString() ?? "n/a"}`
+    logAgendaCheck(
+      "check_availability",
+      conversationId,
+      `${dateFromLocal}..${dateToLocal}`,
+      `livres=${JSON.stringify(result.slots)}${result.ownAppointmentLocal ? ` agendamento_atual=${result.ownAppointmentLocal}` : ""}`
     );
 
     return result;
@@ -1954,8 +1989,8 @@ export async function handleInboundInstagramMessage(
     `"mas você não tinha confirmado esse horário pra mim?") ou pedir pra remarcar, chame ` +
     `check_current_appointment antes de responder — não confie só no histórico da conversa, e nunca ` +
     `use só o resultado de check_availability pra responder uma dúvida sobre o agendamento do lead ` +
-    `(ver ownAppointmentLocal na descrição de check_availability). Remarcação usa a MESMA schedule_appointment, com o horário novo (as ` +
-    `mesmas regras de confirmação valem); o sistema identifica sozinho que já existe um ` +
+    `(ver ownAppointmentLocal na descrição de check_availability). Remarcação usa a MESMA schedule_appointment, com o horário novo (nome e ` +
+    `WhatsApp já confirmados nesta conversa não são pedidos de novo); o sistema identifica sozinho que já existe um ` +
     `agendamento e move ele em vez de criar outro. Quando o lead pedir pra agendar sem dizer ` +
     `qual dia, SEMPRE confirme o DIA específico primeiro (ex.: "quinta-feira", "dia 20", ` +
     `"amanhã") antes de perguntar ou oferecer período do dia (manhã/tarde) — nunca pergunte só ` +
@@ -1965,14 +2000,9 @@ export async function handleInboundInstagramMessage(
     `Se ainda não souber, pergunte o nome dele em algum momento natural da conversa, antes de confirmar ` +
     `qualquer agendamento — pode ser junto com o pedido do WhatsApp, ou um pouco antes; assim que ele ` +
     `informar, chame save_lead_name imediatamente. schedule_appointment recusa confirmar sem um nome real ` +
-    `salvo — nunca tente agendar sem ter perguntado e salvo o nome primeiro. WhatsApp do lead NESTA conversa: ` +
-    `${leadPhoneAlreadyConfirmedThisConversation ? "já confirmado — não precisa perguntar de novo" : "AINDA NÃO confirmado"}. ` +
-    `SEMPRE pergunte o WhatsApp antes de confirmar um agendamento, mesmo que o lead já tenha informado um número ` +
-    `em outra conversa antiga — a pessoa do outro lado pode ser diferente (ex.: filha usando o Instagram da mãe), ` +
-    `então um número de conversa anterior NUNCA dispensa perguntar de novo nesta. Assim que ele informar, chame ` +
-    `save_lead_phone imediatamente. schedule_appointment recusa confirmar sem o WhatsApp confirmado nesta mesma ` +
-    `conversa — nunca tente agendar sem ter perguntado e salvo o WhatsApp primeiro (pode ser na mesma mensagem ` +
-    `em que você pergunta o nome, ou logo antes/depois). Depois que schedule_appointment confirmar o horário, ` +
+    `salvo — nunca tente agendar sem ter perguntado e salvo o nome primeiro. ` +
+    buildLeadWhatsappInstruction(leadPhoneAlreadyConfirmedThisConversation, lead.phone) +
+    ` Depois que schedule_appointment confirmar o horário, ` +
     `pergunte "posso contar com sua presença?" (ou equivalente) e siga a conversa normalmente a partir da ` +
     `resposta do lead — não precisa (e não deve) escrever nenhuma instrução de chegada, horário de chegada ` +
     `antecipada nem mencionar nada sobre um vídeo institucional: isso é tratado automaticamente pelo sistema ` +
@@ -2273,6 +2303,7 @@ export async function handleInboundInstagramMessage(
           // chamador via googleCalendarFailureReason (ver o bloco depois de
           // generateLeadReply, em handleInboundInstagramMessage) em vez de
           // deixar a IA decidir o que dizer com base num erro genérico.
+          logAgendaCheck("schedule_appointment", conversation.id, args.startTimeLocal, "erro do Google");
           googleCalendarFailureReason =
             `Falha ao consultar disponibilidade no Google Calendar ao tentar confirmar ${args.startTimeLocal} ` +
             `(Brasília): ${err instanceof Error ? err.message : String(err)}`;
@@ -2332,6 +2363,7 @@ export async function handleInboundInstagramMessage(
           }
         }
 
+        logAgendaCheck("schedule_appointment", conversation.id, args.startTimeLocal, isFree ? "livre" : "ocupado");
         if (!isFree) {
           // Diagnóstico: registra o que o Google devolveu de verdade (conta,
           // calendário, períodos ocupados crus do dia inteiro) em

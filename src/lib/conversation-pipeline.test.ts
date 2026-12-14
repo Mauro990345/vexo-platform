@@ -135,6 +135,8 @@ import {
   ADDRESS_AFTER_BOOKING_MAX_AGE_MS,
   findReschedulableAppointment,
   buildWhatsappClinicLocation,
+  buildLeadWhatsappInstruction,
+  logAgendaCheck,
   checkPendingAttendanceReply,
   applyAttendanceReplyDecision,
   processAttendanceConfirmationTimeouts,
@@ -2072,5 +2074,75 @@ describe("buildWhatsappClinicLocation", () => {
   it("sem coordenadas ou sem endereço: nada (a confirmação já leva o endereço)", () => {
     expect(buildWhatsappClinicLocation({ ...clinic, googleMapsLat: null })).toBeNull();
     expect(buildWhatsappClinicLocation({ ...clinic, address: " " })).toBeNull();
+  });
+});
+
+describe("remarcação com o WhatsApp já salvo nesta conversa", () => {
+  it("a instrução da IA manda NÃO pedir o número de novo (inclusive na remarcação) e cita o final do número salvo", () => {
+    const text = buildLeadWhatsappInstruction(true, "21998223038");
+    expect(text).toContain("já confirmado (termina em 3038)");
+    expect(text).toContain("Não peça o WhatsApp de novo, inclusive numa remarcação");
+    // A frase antiga que contradizia ("SEMPRE pergunte o WhatsApp antes de confirmar") não existe mais.
+    expect(text).not.toMatch(/SEMPRE pergunte|Peça o WhatsApp antes/);
+  });
+
+  it("WhatsApp ainda não confirmado nesta conversa: pede o número antes de agendar (mesmo com número de conversa antiga)", () => {
+    for (const text of [buildLeadWhatsappInstruction(false, "21998223038"), buildLeadWhatsappInstruction(false, null)]) {
+      expect(text).toContain("AINDA NÃO confirmado");
+      expect(text).toContain("Peça o WhatsApp antes de confirmar o agendamento");
+      expect(text).not.toContain("termina em");
+    }
+  });
+
+  it("confirmado mas sem número salvo (dado inconsistente): pede de novo, nunca inventa", () => {
+    expect(buildLeadWhatsappInstruction(true, null)).toContain("AINDA NÃO confirmado");
+  });
+
+  it("remarcação concluída: sai só a frase final com o dia novo (agendamento futuro é remarcado, não duplicado)", async () => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-14T21:00:00.000Z"));
+    const existing = { id: "appt-1", scheduledAt: new Date("2026-12-16T18:00:00.000Z"), confirmationVideoSentAt: new Date() };
+    expect(findReschedulableAppointment(existing, new Date())).toBe(existing);
+
+    clinicFindUniqueMock.mockResolvedValue({
+      confirmationVideoUrl: "https://cdn/video.mp4",
+      confirmationVideoCaption: null,
+      attendanceTipMessage: null,
+      attendanceFinalMessage: null,
+      confirmationVideoCaptionEnabled: true,
+      confirmationVideoEnabled: true,
+      attendanceTipEnabled: true,
+      attendanceFinalEnabled: true,
+      accountType: "CLINIC",
+      address: "Rua A, 1",
+      googleMapsUrl: "https://maps.app.goo.gl/x",
+      googleMapsLat: -23.5,
+      googleMapsLng: -46.6,
+    });
+    conversationFindUniqueMock.mockResolvedValue({ lead: { phone: "21998223038" } });
+    messageFindFirstMock.mockResolvedValue(null);
+    appointmentUpdateManyMock.mockResolvedValue({ count: 1 });
+    appointmentFindUniqueMock.mockResolvedValue({
+      scheduledAt: new Date("2026-12-15T12:00:00.000Z"), // amanhã 9h (Brasília)
+      confirmationVideoSentAt: existing.confirmationVideoSentAt,
+      rescheduleFinalPendingAt: new Date(),
+    });
+
+    const sent = await fireAttendanceConfirmationSequence({ appointmentId: "appt-1", clinicId: "clinic-1", conversationId: "conv-1" });
+
+    expect(sent).toBe(true);
+    expect(messageCreateMock).toHaveBeenCalledTimes(1);
+    expect(messageCreateMock.mock.calls[0]![0].data.content).toBe("Perfeito, até amanhã.");
+    vi.useRealTimers();
+  });
+});
+
+describe("logAgendaCheck", () => {
+  it("uma linha enxuta com o que a IA pediu e o que a agenda devolveu", () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    logAgendaCheck("schedule_appointment", "conv-1", "2026-12-15T09:00", "livre");
+    expect(spy).toHaveBeenCalledWith("[vexo:agenda] schedule_appointment conversa=conv-1 pediu=2026-12-15T09:00 -> livre");
+    spy.mockRestore();
   });
 });
