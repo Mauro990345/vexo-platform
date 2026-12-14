@@ -47,6 +47,19 @@ model Clinic {
   // prompt por clínica, sem campo próprio.
   address String?
 
+  // Link do Google Maps do local exato da clínica, colado pelo admin
+  // (Automações > Configuração) — mandado ao lead EXATAMENTE como colado,
+  // na mensagem de endereço do fim da confirmação de agendamento (ver
+  // src/lib/clinic-location.ts). Latitude/longitude extraídas do próprio
+  // link na hora de salvar (seguindo o redirecionamento do link curto),
+  // só pra montar o link do Waze — nunca a partir do texto do endereço
+  // (Waze já levou pra outro estado buscando por texto). null com o link
+  // preenchido = não deu pra extrair; a mensagem sai sem Waze e o admin
+  // mostra um aviso no campo.
+  googleMapsUrl String?
+  googleMapsLat Float?
+  googleMapsLng Float?
+
   // Piloto 21D
   pilotStartedAt DateTime?
   pilotEndsAt    DateTime?
@@ -1035,6 +1048,11 @@ model Appointment {
 
   status                      AppointmentStatus @default(SCHEDULED)
   confirmationVideoSentAt     DateTime?
+  // Mensagem de endereço (📍 endereço + Google Maps + Waze) já enfileirada
+  // pra este agendamento — trava de "uma vez só" (ver
+  // src/lib/clinic-location.ts e o elo "address" da sequência de
+  // confirmação de presença, dispatch.ts).
+  addressMessageSentAt        DateTime?
   // OBSOLETO (não removido da coluna de propósito — só parou de ser
   // escrito/lido no fluxo novo, ver comentário grande em
   // fireAttendanceConfirmationSequence, conversation-pipeline.ts, pra

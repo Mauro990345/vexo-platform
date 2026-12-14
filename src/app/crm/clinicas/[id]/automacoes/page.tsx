@@ -102,13 +102,39 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                       id="address"
                       name="address"
                       defaultValue={clinic.address ?? ""}
-                      placeholder="Rua, número, bairro, cidade"
+                      placeholder="Rua, número, bairro, cidade - UF, CEP"
                       className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
                     />
                     <p className="mt-1 text-caption text-vexo-muted">
-                      Preenche automaticamente a localização do evento no Google Calendar quando um
-                      agendamento é confirmado — não precisa digitar em dois lugares.
+                      É o que o lead lê na mensagem de endereço enviada no fim da confirmação do
+                      agendamento (Instagram). Também preenche a localização do evento no Google
+                      Calendar.
                     </p>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs text-vexo-muted" htmlFor="googleMapsUrl">
+                      Link do Google Maps
+                    </label>
+                    <input
+                      id="googleMapsUrl"
+                      name="googleMapsUrl"
+                      type="url"
+                      defaultValue={clinic.googleMapsUrl ?? ""}
+                      placeholder="https://maps.app.goo.gl/..."
+                      className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
+                    />
+                    <p className="mt-1 text-caption text-vexo-muted">
+                      Abra o local exato da clínica no Google Maps, toque em Compartilhar e cole o link
+                      aqui. Vai na mensagem como está; o link do Waze é gerado a partir dele.
+                    </p>
+                    {clinic.googleMapsUrl && (clinic.googleMapsLat == null || clinic.googleMapsLng == null) && (
+                      <p className="mt-1 text-caption text-vexo-warning">
+                        O link do Waze não foi gerado para esta conta: não deu para ler a localização
+                        deste link. A mensagem vai sem Waze. Tente o link do local copiado da barra de
+                        endereço do Maps no computador.
+                      </p>
+                    )}
                   </div>
 
                   <div>

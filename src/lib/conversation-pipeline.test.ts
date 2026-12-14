@@ -53,9 +53,32 @@ vi.mock("@/lib/prisma", () => ({
       findFirst: (...args: unknown[]) => messageFindFirstMock(...args),
       findMany: (...args: unknown[]) => messageFindManyMock(...args),
     },
-    $transaction: (ops: unknown[]) => Promise.all(ops),
+    // Forma em array (a de sempre) e forma callback (usada pela mensagem
+    // de endereço, maybeSendInstagramAddressMessage) — o "tx" é o mesmo
+    // conjunto de mocks.
+    $transaction: (arg: unknown) => {
+      if (typeof arg === "function") {
+        return arg({
+          appointment: {
+            findUnique: (...args: unknown[]) => appointmentFindUniqueMock(...args),
+            updateMany: (...args: unknown[]) => appointmentUpdateManyMock(...args),
+          },
+          message: {
+            create: (...args: unknown[]) => messageCreateMock(...args),
+            findFirst: (...args: unknown[]) => messageFindFirstMock(...args),
+          },
+        });
+      }
+      return Promise.all(arg as Promise<unknown>[]);
+    },
   },
 }));
+
+const claimAddressMessageMock = vi.fn();
+vi.mock("@/lib/clinic-location", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/clinic-location")>("@/lib/clinic-location");
+  return { ...actual, claimAddressMessage: (...args: unknown[]) => claimAddressMessageMock(...args) };
+});
 
 const classifyAttendanceReplyMock = vi.fn();
 const classifySellerTransferReplyMock = vi.fn();
@@ -107,6 +130,8 @@ import {
   isSlotFreeIgnoringOwnAppointment,
   buildCalendarEventDescription,
   fireAttendanceConfirmationSequence,
+  maybeSendInstagramAddressMessage,
+  ADDRESS_AFTER_BOOKING_MAX_AGE_MS,
   checkPendingAttendanceReply,
   applyAttendanceReplyDecision,
   processAttendanceConfirmationTimeouts,
@@ -1780,5 +1805,128 @@ describe("buildHistoryBackfillRows — idempotência (rodar duas vezes não dupl
     expect(inserted1).toBe(2);
     expect(inserted2).toBe(0); // nada novo pra gravar na 2ª vez
     expect(store.size).toBe(2); // sem duplicata no "banco"
+  });
+});
+
+// Mensagem de endereço (📍 + Google Maps + Waze, ver clinic-location.ts).
+describe("mensagem de endereço no fim da confirmação de agendamento", () => {
+  const ADDRESS_FIELDS = {
+    accountType: "CLINIC",
+    address: "Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200",
+    googleMapsUrl: "https://maps.app.goo.gl/AbC123",
+    googleMapsLat: -23.561414,
+    googleMapsLng: -46.655881,
+  };
+  const EXPECTED_TEXT =
+    "📍 Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200\n" +
+    "Google Maps: https://maps.app.goo.gl/AbC123\n" +
+    "Waze: https://waze.com/ul?ll=-23.561414,-46.655881&navigate=yes";
+  const SEQUENCE_ON = {
+    confirmationVideoUrl: "https://cdn/video.mp4",
+    confirmationVideoCaption: null,
+    attendanceTipMessage: null,
+    attendanceFinalMessage: null,
+    confirmationVideoCaptionEnabled: true,
+    confirmationVideoEnabled: true,
+    attendanceTipEnabled: true,
+    attendanceFinalEnabled: true,
+  };
+  const SEQUENCE_OFF = {
+    ...SEQUENCE_ON,
+    confirmationVideoUrl: null,
+    confirmationVideoCaptionEnabled: false,
+    confirmationVideoEnabled: false,
+    attendanceTipEnabled: false,
+    attendanceFinalEnabled: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    appointmentUpdateManyMock.mockResolvedValue({ count: 1 });
+    appointmentFindUniqueMock.mockResolvedValue({ scheduledAt: new Date("2026-10-08T12:00:00.000Z") });
+    messageFindFirstMock.mockResolvedValue(null);
+    claimAddressMessageMock.mockResolvedValue(true);
+  });
+
+  it("com sequência (vídeo etc.): endereço vira o ÚLTIMO elo, depois da frase final", async () => {
+    clinicFindUniqueMock.mockResolvedValue({ ...SEQUENCE_ON, ...ADDRESS_FIELDS });
+    conversationFindUniqueMock.mockResolvedValue({ lead: { phone: "21998223038" } });
+
+    await fireAttendanceConfirmationSequence({ appointmentId: "appt-1", clinicId: "clinic-1", conversationId: "conv-1" });
+
+    const step = JSON.parse(messageCreateMock.mock.calls[0]![0].data.pendingAttendanceStep);
+    expect(step.remaining).toEqual(["video", "tip", "final", "address"]);
+    expect(step.addressText).toBe(EXPECTED_TEXT);
+  });
+
+  it("com sequência mas sem endereço, ou conta Loja: nada de endereço na cadeia", async () => {
+    conversationFindUniqueMock.mockResolvedValue({ lead: { phone: "21998223038" } });
+    clinicFindUniqueMock.mockResolvedValue({ ...SEQUENCE_ON, ...ADDRESS_FIELDS, address: null });
+    await fireAttendanceConfirmationSequence({ appointmentId: "appt-1", clinicId: "clinic-1", conversationId: "conv-1" });
+    expect(JSON.parse(messageCreateMock.mock.calls[0]![0].data.pendingAttendanceStep).remaining).toEqual(["video", "tip", "final"]);
+
+    messageCreateMock.mockClear();
+    clinicFindUniqueMock.mockResolvedValue({ ...SEQUENCE_ON, ...ADDRESS_FIELDS, accountType: "STORE" });
+    await fireAttendanceConfirmationSequence({ appointmentId: "appt-1", clinicId: "clinic-1", conversationId: "conv-1" });
+    expect(JSON.parse(messageCreateMock.mock.calls[0]![0].data.pendingAttendanceStep).remaining).toEqual(["video", "tip", "final"]);
+  });
+
+  describe("maybeSendInstagramAddressMessage (conta sem nenhum item na sequência)", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("logo depois da confirmação: enfileira o endereço 10s depois da resposta pendente da IA", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-14T15:00:00.000Z"));
+      clinicFindUniqueMock.mockResolvedValue({ ...SEQUENCE_OFF, ...ADDRESS_FIELDS });
+      appointmentFindFirstMock.mockResolvedValue({ id: "appt-1", scheduleConfirmedAt: new Date("2026-12-14T14:59:50.000Z") });
+      messageFindFirstMock.mockResolvedValue({ scheduledFor: new Date("2026-12-14T15:00:20.000Z") });
+
+      await maybeSendInstagramAddressMessage({ clinicId: "clinic-1", conversationId: "conv-1" });
+
+      expect(claimAddressMessageMock).toHaveBeenCalledWith(expect.anything(), {
+        appointmentId: "appt-1",
+        conversationId: "conv-1",
+        content: EXPECTED_TEXT,
+      });
+      expect(messageCreateMock).toHaveBeenCalledWith({
+        data: {
+          conversationId: "conv-1",
+          direction: "OUTBOUND",
+          sender: "SYSTEM",
+          content: EXPECTED_TEXT,
+          status: "PENDING",
+          scheduledFor: new Date("2026-12-14T15:00:30.000Z"),
+        },
+      });
+    });
+
+    it("não envia: conta com sequência, conta Loja, sem endereço, agendamento antigo, ou trava recusada", async () => {
+      appointmentFindFirstMock.mockResolvedValue({ id: "appt-1", scheduleConfirmedAt: new Date() });
+
+      clinicFindUniqueMock.mockResolvedValue({ ...SEQUENCE_ON, ...ADDRESS_FIELDS });
+      await maybeSendInstagramAddressMessage({ clinicId: "clinic-1", conversationId: "conv-1" });
+
+      clinicFindUniqueMock.mockResolvedValue({ ...SEQUENCE_OFF, ...ADDRESS_FIELDS, accountType: "STORE" });
+      await maybeSendInstagramAddressMessage({ clinicId: "clinic-1", conversationId: "conv-1" });
+
+      clinicFindUniqueMock.mockResolvedValue({ ...SEQUENCE_OFF, ...ADDRESS_FIELDS, address: "" });
+      await maybeSendInstagramAddressMessage({ clinicId: "clinic-1", conversationId: "conv-1" });
+
+      clinicFindUniqueMock.mockResolvedValue({ ...SEQUENCE_OFF, ...ADDRESS_FIELDS });
+      appointmentFindFirstMock.mockResolvedValue({
+        id: "appt-1",
+        scheduleConfirmedAt: new Date(Date.now() - ADDRESS_AFTER_BOOKING_MAX_AGE_MS - 1000),
+      });
+      await maybeSendInstagramAddressMessage({ clinicId: "clinic-1", conversationId: "conv-1" });
+
+      appointmentFindFirstMock.mockResolvedValue({ id: "appt-1", scheduleConfirmedAt: new Date() });
+      claimAddressMessageMock.mockResolvedValue(false);
+      await maybeSendInstagramAddressMessage({ clinicId: "clinic-1", conversationId: "conv-1" });
+
+      expect(messageCreateMock).not.toHaveBeenCalled();
+      expect(claimAddressMessageMock).toHaveBeenCalledTimes(1); // só o último caso chegou até a trava
+    });
   });
 });

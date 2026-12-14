@@ -63,6 +63,7 @@ import { findMostRecentNoShowAppointment, buildNoShowReplyContext, buildColdLead
 import { parseBrazilLocalDateTime, formatAsBrazilLocalDateTime, startOfBrazilDay } from "@/lib/timezone";
 import { resolveBatchTimestamps } from "@/lib/message-batch-timestamps";
 import { withConversationLock } from "@/lib/conversation-lock";
+import { buildClinicAddressMessage, claimAddressMessage } from "@/lib/clinic-location";
 
 export { toChatHistory } from "@/lib/chat-history";
 
@@ -354,6 +355,9 @@ export const ATTENDANCE_VIDEO_DELAY_AFTER_INTRO_MS = 5_000;
 export const ATTENDANCE_TIP_DELAY_AFTER_VIDEO_MS = 10_000;
 // Frase final ("Perfeito, até [dia].") — mesmo intervalo dos outros elos.
 export const ATTENDANCE_FINAL_DELAY_AFTER_TIP_MS = 10_000;
+// Mensagem de endereço (📍 + Google Maps + Waze, ver clinic-location.ts)
+// — último elo da sequência, mesmo intervalo dos outros.
+export const ATTENDANCE_ADDRESS_DELAY_MS = 10_000;
 // Tempo de espera pela resposta do lead à pergunta de presença antes do
 // job de timeout disparar a sequência sozinho (ver
 // processAttendanceConfirmationTimeouts) — respeitando a janela de envio
@@ -434,7 +438,11 @@ function resolveAttendanceFinalMessage(clinicTemplate: string | null | undefined
 // final. "intro" só pode aparecer junto de "video" (ver
 // buildAttendanceSequenceItems, abaixo — a frase diz "vou te mandar um
 // vídeo", não faz sentido sem ele).
-export type AttendanceStepKind = "video" | "tip" | "final";
+// "address" (mensagem de endereço, ver clinic-location.ts) NUNCA vem de
+// buildAttendanceSequenceItems — é anexado no fim da cadeia por
+// fireAttendanceConfirmationSequence quando a conta tem endereço, pra ser
+// sempre a ÚLTIMA mensagem do fluxo (depois da frase final).
+export type AttendanceStepKind = "video" | "tip" | "final" | "address";
 export type AttendanceSequenceItem = "intro" | AttendanceStepKind;
 
 // Delay (ms) entre o ENVIO REAL (sentAt, confirmado por dispatchOneMessage)
@@ -452,6 +460,7 @@ export const ATTENDANCE_ITEM_DELAY_MS: Record<AttendanceStepKind, number> = {
   video: ATTENDANCE_VIDEO_DELAY_AFTER_INTRO_MS,
   tip: ATTENDANCE_TIP_DELAY_AFTER_VIDEO_MS,
   final: ATTENDANCE_FINAL_DELAY_AFTER_TIP_MS,
+  address: ATTENDANCE_ADDRESS_DELAY_MS,
 };
 
 // Monta a lista ORDENADA dos itens que vão sair de verdade, já aplicando
@@ -563,7 +572,7 @@ export function attendanceItemContent(
   // introText opcional — nunca usado fora de fireAttendanceConfirmationSequence
   // (o único lugar onde "intro" pode ser o kind), já que "intro" nunca
   // aparece em PendingAttendanceStep.remaining (ver comentário no tipo).
-  texts: { introText?: string; tipText: string; finalText: string }
+  texts: { introText?: string; tipText: string; finalText: string; addressText?: string | null }
 ): string {
   switch (kind) {
     case "intro":
@@ -574,6 +583,8 @@ export function attendanceItemContent(
       return texts.tipText;
     case "final":
       return texts.finalText;
+    case "address":
+      return texts.addressText ?? "";
   }
 }
 
@@ -604,6 +615,10 @@ export type PendingAttendanceStep =
       mediaUrl: string | null;
       tipText: string;
       finalText: string;
+      // Texto pronto da mensagem de endereço (ver buildClinicAddressMessage,
+      // clinic-location.ts), resolvido uma vez no início da sequência —
+      // só presente quando "address" está em `remaining`.
+      addressText?: string | null;
       appointmentId: string;
       scheduledAtMs: number;
     }
@@ -2947,6 +2962,80 @@ export async function handleInboundInstagramMessage(
   } catch (err) {
     console.error("[vexo] Falha ao enfileirar confirmação de agendamento por Instagram:", err);
   }
+  // Endereço logo depois da confirmação — só contas SEM nenhum item na
+  // sequência de presença (com sequência, o endereço é o último elo dela,
+  // ver fireAttendanceConfirmationSequence). Só Instagram.
+  try {
+    await maybeSendInstagramAddressMessage({ clinicId: clinic.id, conversationId: conversation.id });
+  } catch (err) {
+    console.error("[vexo] Falha ao enfileirar mensagem de endereço por Instagram:", err);
+  }
+}
+
+// Quanto tempo depois do agendamento confirmado (scheduleConfirmedAt,
+// gravado por schedule_appointment na criação/remarcação) o turno ainda é
+// "o turno da confirmação" — evita mandar endereço num turno qualquer,
+// muito depois (ex.: agendamento antigo, de antes desta função existir).
+export const ADDRESS_AFTER_BOOKING_MAX_AGE_MS = 15 * 60 * 1000;
+
+// Mensagem de endereço (📍 endereço + Google Maps + Waze, ver
+// clinic-location.ts) quando a conta NÃO tem nenhum item na sequência de
+// confirmação de presença (sem vídeo, cafezinho nem frase final) — aí ela
+// sai logo depois da resposta da IA que confirmou o agendamento. Com
+// sequência, quem manda é o último elo dela (dispatch.ts), não esta
+// função. Enviada pelo código, nunca pelo prompt da IA.
+export async function maybeSendInstagramAddressMessage(params: { clinicId: string; conversationId: string }): Promise<void> {
+  const clinic = await prisma.clinic.findUnique({ where: { id: params.clinicId } });
+  if (!clinic || clinic.accountType !== "CLINIC") return;
+
+  const sequence = buildAttendanceSequenceItems(
+    {
+      introEnabled: clinic.confirmationVideoCaptionEnabled,
+      videoEnabled: clinic.confirmationVideoEnabled,
+      tipEnabled: clinic.attendanceTipEnabled,
+      finalEnabled: clinic.attendanceFinalEnabled,
+    },
+    Boolean(clinic.confirmationVideoUrl)
+  );
+  if (sequence.length > 0) return;
+
+  const content = buildClinicAddressMessage(clinic);
+  if (!content) return;
+
+  const appointment = await prisma.appointment.findFirst({
+    where: { conversationId: params.conversationId, status: { in: ["SCHEDULED", "CONFIRMED"] } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, scheduleConfirmedAt: true },
+  });
+  if (!appointment?.scheduleConfirmedAt) return;
+  if (Date.now() - appointment.scheduleConfirmedAt.getTime() > ADDRESS_AFTER_BOOKING_MAX_AGE_MS) return;
+
+  await prisma.$transaction(async (tx) => {
+    const claimed = await claimAddressMessage(tx, {
+      appointmentId: appointment.id,
+      conversationId: params.conversationId,
+      content,
+    });
+    if (!claimed) return;
+    // Depois de tudo que já está na fila desta conversa (normalmente a
+    // própria resposta da IA confirmando o agendamento) — nunca antes dela.
+    const latestPendingOutbound = await tx.message.findFirst({
+      where: { conversationId: params.conversationId, direction: "OUTBOUND", status: "PENDING" },
+      orderBy: [{ scheduledFor: "desc" }, { id: "desc" }],
+      select: { scheduledFor: true },
+    });
+    const after = Math.max(Date.now(), latestPendingOutbound?.scheduledFor?.getTime() ?? 0);
+    await tx.message.create({
+      data: {
+        conversationId: params.conversationId,
+        direction: "OUTBOUND",
+        sender: "SYSTEM",
+        content,
+        status: "PENDING",
+        scheduledFor: new Date(after + ATTENDANCE_ADDRESS_DELAY_MS),
+      },
+    });
+  });
 }
 
 // Descrição do evento do Google Calendar — separada do summary (que já
@@ -3344,7 +3433,11 @@ export async function fireAttendanceConfirmationSequence(params: {
   // buildAttendanceSequenceItems) — o resto da lista nunca a contém.
   const [firstItemOrUndefined, ...rest] = items;
   const firstItem = firstItemOrUndefined!;
-  const remaining = rest as AttendanceStepKind[];
+  // Mensagem de endereço como ÚLTIMO elo (ver clinic-location.ts) — só
+  // conta Clínica e só com endereço preenchido. A trava de "uma vez só"
+  // (claimAddressMessage) roda na hora de criar esse elo, em dispatch.ts.
+  const addressText = clinic.accountType === "CLINIC" ? buildClinicAddressMessage(clinic) : null;
+  const remaining = [...(rest as AttendanceStepKind[]), ...(addressText ? (["address"] as const) : [])];
   await prisma.message.create({
     data: {
       conversationId: params.conversationId,
@@ -3362,6 +3455,7 @@ export async function fireAttendanceConfirmationSequence(params: {
               mediaUrl: clinic.confirmationVideoUrl,
               tipText,
               finalText,
+              ...(addressText ? { addressText } : {}),
               appointmentId: params.appointmentId,
               scheduledAtMs: appointment.scheduledAt.getTime(),
             })
