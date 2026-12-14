@@ -195,23 +195,103 @@ export function buildWazeUrl(coords: LatLng): string {
 
 // null = não enviar nada (sem endereço). Link do Maps vazio = só o
 // endereço. Sem coordenadas = endereço + Maps, sem Waze.
-export function buildClinicAddressMessage(clinic: {
+type ClinicAddressFields = {
+  id: string;
   address: string | null;
   googleMapsUrl: string | null;
   googleMapsLat: number | null;
   googleMapsLng: number | null;
-}): string | null {
+};
+
+// Links curtos do próprio VEXO (/m/<id> -> Google Maps, /w/<id> -> Waze,
+// ver src/app/m e src/app/w) — só no plano B em texto. Sem APP_URL
+// (ambiente mal configurado), cai pros links completos.
+function shortLink(appUrl: string, prefix: "m" | "w", clinicId: string, fullUrl: string): string {
+  return appUrl ? `${appUrl}/${prefix}/${clinicId}` : fullUrl;
+}
+
+function clinicCoords(clinic: ClinicAddressFields): LatLng | null {
+  return clinic.googleMapsLat != null && clinic.googleMapsLng != null
+    ? { lat: clinic.googleMapsLat, lng: clinic.googleMapsLng }
+    : null;
+}
+
+// Texto do endereço — plano B do cartão (Instagram), com links curtos.
+export function buildClinicAddressMessage(
+  clinic: ClinicAddressFields,
+  appUrl: string = process.env.APP_URL ?? ""
+): string | null {
   const address = clinic.address?.trim();
   if (!address) return null;
   const lines = [`📍 ${address}`];
   const mapsUrl = clinic.googleMapsUrl?.trim();
   if (mapsUrl) {
-    lines.push(`Google Maps: ${mapsUrl}`);
-    if (clinic.googleMapsLat != null && clinic.googleMapsLng != null) {
-      lines.push(`Waze: ${buildWazeUrl({ lat: clinic.googleMapsLat, lng: clinic.googleMapsLng })}`);
-    }
+    lines.push(`Google Maps: ${shortLink(appUrl, "m", clinic.id, mapsUrl)}`);
+    const coords = clinicCoords(clinic);
+    if (coords) lines.push(`Waze: ${shortLink(appUrl, "w", clinic.id, buildWazeUrl(coords))}`);
   }
   return lines.join("\n");
+}
+
+// Cartão do endereço no Instagram (Generic Template). imageUrl fica
+// reservado pra etapa 2 (imagem do mapa) — nunca preenchido por enquanto.
+export type AddressCard = {
+  title: string;
+  subtitle?: string;
+  imageUrl?: string;
+  buttons: { title: string; url: string }[];
+};
+
+export const ADDRESS_CARD_TEXT_MAX = 80;
+export const ADDRESS_CARD_MAPS_BUTTON = "Abrir no Google Maps";
+export const ADDRESS_CARD_WAZE_BUTTON = "Abrir no Waze";
+
+function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+// Até 80 caracteres o endereço inteiro vai no título. Acima disso, rua e
+// número no título e o resto (bairro, cidade, CEP) no subtítulo.
+export function splitAddressForCard(address: string): { title: string; subtitle?: string } {
+  const full = address.trim();
+  if (full.length <= ADDRESS_CARD_TEXT_MAX) return { title: full };
+  const parts = full.split(/\s*,\s*/).filter(Boolean);
+  const takesNumber = parts.length > 2 && /^(\d|n[º°o.]|s\/?n)/i.test(parts[1]!);
+  const head = parts.slice(0, takesNumber ? 2 : 1).join(", ");
+  const tail = parts.slice(takesNumber ? 2 : 1).join(", ");
+  return {
+    title: clip(head, ADDRESS_CARD_TEXT_MAX),
+    ...(tail ? { subtitle: clip(tail, ADDRESS_CARD_TEXT_MAX) } : {}),
+  };
+}
+
+// Null sem endereço ou sem link do Maps (aí vai só o texto, como antes).
+export function buildClinicAddressCard(clinic: ClinicAddressFields): AddressCard | null {
+  const address = clinic.address?.trim();
+  const mapsUrl = clinic.googleMapsUrl?.trim();
+  if (!address || !mapsUrl) return null;
+  const coords = clinicCoords(clinic);
+  return {
+    ...splitAddressForCard(address),
+    buttons: [
+      { title: ADDRESS_CARD_MAPS_BUTTON, url: mapsUrl },
+      ...(coords ? [{ title: ADDRESS_CARD_WAZE_BUTTON, url: buildWazeUrl(coords) }] : []),
+    ],
+  };
+}
+
+export function encodeAddressCard(card: AddressCard): string {
+  return JSON.stringify(card);
+}
+
+export function decodeAddressCard(raw: string): AddressCard | null {
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.title === "string" && Array.isArray(parsed.buttons)) return parsed as AddressCard;
+  } catch {
+    // JSON inválido — trata como sem cartão (vai o texto).
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,9 @@ import {
   isInstanceNotFoundResponse,
   EvolutionInstanceNotFoundError,
   formatQualifiedLeadAlert,
+  sendWhatsappLocation,
+  decodeWhatsappLocation,
+  encodeWhatsappLocation,
 } from "./whatsapp";
 
 describe("normalizeBrazilianWhatsappNumber", () => {
@@ -380,5 +383,50 @@ describe("isInstanceNotFoundResponse", () => {
   it("outros status nunca contam", () => {
     expect(isInstanceNotFoundResponse(500, "does not exist")).toBe(false);
     expect(isInstanceNotFoundResponse(403, "")).toBe(false);
+  });
+});
+
+describe("sendWhatsappLocation (localização nativa, Evolution v2)", () => {
+  const LOCATION = { latitude: -23.561414, longitude: -46.655881, name: "Clínica Demo VEXO", address: "Av. Paulista, 1578" };
+
+  beforeEach(() => {
+    process.env.EVOLUTION_API_URL = "https://evolution.vexo.com.br/";
+    process.env.EVOLUTION_API_KEY = "fake-key-de-teste";
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.EVOLUTION_API_URL;
+    delete process.env.EVOLUTION_API_KEY;
+  });
+
+  it("POST /message/sendLocation/<instância> com número (55), nome, endereço e coordenadas", async () => {
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
+
+    await sendWhatsappLocation("demo-vexo", "21998223038", LOCATION);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://evolution.vexo.com.br/message/sendLocation/demo-vexo");
+    expect(JSON.parse(init.body as string)).toEqual({
+      number: "5521998223038",
+      name: "Clínica Demo VEXO",
+      address: "Av. Paulista, 1578",
+      latitude: -23.561414,
+      longitude: -46.655881,
+    });
+  });
+
+  it("resposta de erro vira exceção (quem chama cai pro texto)", async () => {
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValue(new Response("Bad Request", { status: 400 }));
+    await expect(sendWhatsappLocation("demo-vexo", "21998223038", LOCATION)).rejects.toThrow(/localização/);
+  });
+
+  it("encode/decode ida e volta; dado inválido vira null", () => {
+    expect(decodeWhatsappLocation(encodeWhatsappLocation(LOCATION))).toEqual(LOCATION);
+    expect(decodeWhatsappLocation(JSON.stringify({ ...LOCATION, latitude: "x" }))).toBeNull();
+    expect(decodeWhatsappLocation("x")).toBeNull();
   });
 });

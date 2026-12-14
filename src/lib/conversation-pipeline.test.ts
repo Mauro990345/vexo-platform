@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vitest";
 
 // Mocks minimalistas pra TODA a árvore de dependências de conversation-pipeline.ts
 // (módulo grande, com muitas integrações externas) — só as duas peças que
@@ -108,6 +108,7 @@ vi.mock("@/lib/whatsapp", async () => {
     // formatDateTimeLabel é pura (sem I/O) e usada de verdade por
     // buildInstagramConfirmationCardSubtitle, testada abaixo.
     formatDateTimeLabel: actual.formatDateTimeLabel,
+    encodeWhatsappLocation: actual.encodeWhatsappLocation,
     formatAppointmentConfirmationMessage: actual.formatAppointmentConfirmationMessage,
     // formatQualifiedLeadAlert é pura (sem I/O) e usada de verdade por
     // processSellerTransferTimeouts, testada abaixo (sendQualifiedLeadAlert
@@ -132,6 +133,8 @@ import {
   fireAttendanceConfirmationSequence,
   maybeSendInstagramAddressMessage,
   ADDRESS_AFTER_BOOKING_MAX_AGE_MS,
+  findReschedulableAppointment,
+  buildWhatsappClinicLocation,
   checkPendingAttendanceReply,
   applyAttendanceReplyDecision,
   processAttendanceConfirmationTimeouts,
@@ -1234,16 +1237,23 @@ describe("checkPendingAttendanceReply", () => {
       ],
     });
 
-    expect(result).toEqual({ appointmentId: "appt-1", decision: "NAO_REMARCA" });
+    expect(result).toEqual({ appointmentId: "appt-1", decision: "NAO_REMARCA", finalOnly: false });
     expect(appointmentFindFirstMock).toHaveBeenCalledWith({
       where: {
         conversationId: "conv-1",
         status: { in: ["SCHEDULED", "CONFIRMED"] },
         attendancePromptSentAt: { not: null },
-        confirmationVideoSentAt: null,
+        OR: [{ confirmationVideoSentAt: null }, { rescheduleFinalPendingAt: { not: null } }],
       },
       orderBy: { createdAt: "desc" },
     });
+  });
+
+  it("remarcação com a sequência já enviada: devolve finalOnly (só a frase final vai sair)", async () => {
+    appointmentFindFirstMock.mockResolvedValue({ id: "appt-1", confirmationVideoSentAt: new Date(), rescheduleFinalPendingAt: new Date() });
+    classifyAttendanceReplyMock.mockResolvedValue("NAO_REMARCA");
+    const result = await checkPendingAttendanceReply({ conversationId: "conv-1", recentHistory: [{ role: "user", content: "Claro" }] });
+    expect(result).toEqual({ appointmentId: "appt-1", decision: "NAO_REMARCA", finalOnly: true });
   });
 
   it("sem pergunta de presença pendente (ex.: sequência já enviada antes — segunda resposta ou \"obrigado\" depois): nem chama o classificador, devolve null", async () => {
@@ -1267,7 +1277,7 @@ describe("checkPendingAttendanceReply", () => {
       recentHistory: [{ role: "user", content: "oi, vcs tem estacionamento?" }],
     });
 
-    expect(result).toEqual({ appointmentId: "appt-1", decision: "DUVIDA" });
+    expect(result).toEqual({ appointmentId: "appt-1", decision: "DUVIDA", finalOnly: false });
   });
 });
 
@@ -1371,7 +1381,7 @@ describe("checkPendingAttendanceReply + applyAttendanceReplyDecision (reaproveit
       conversationId: "conv-1",
       recentHistory: [{ role: "user", content: "oi, vcs tem estacionamento?" }],
     });
-    expect(check).toEqual({ appointmentId: "appt-1", decision: "DUVIDA" });
+    expect(check).toEqual({ appointmentId: "appt-1", decision: "DUVIDA", finalOnly: false });
 
     // Reaproveita o resultado já calculado (como handleInboundInstagramMessage faz
     // no fim do turno) — não reclassifica.
@@ -1811,6 +1821,7 @@ describe("buildHistoryBackfillRows — idempotência (rodar duas vezes não dupl
 // Mensagem de endereço (📍 + Google Maps + Waze, ver clinic-location.ts).
 describe("mensagem de endereço no fim da confirmação de agendamento", () => {
   const ADDRESS_FIELDS = {
+    id: "clinic-1",
     accountType: "CLINIC",
     address: "Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200",
     googleMapsUrl: "https://maps.app.goo.gl/AbC123",
@@ -1819,8 +1830,12 @@ describe("mensagem de endereço no fim da confirmação de agendamento", () => {
   };
   const EXPECTED_TEXT =
     "📍 Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200\n" +
-    "Google Maps: https://maps.app.goo.gl/AbC123\n" +
-    "Waze: https://waze.com/ul?ll=-23.561414,-46.655881&navigate=yes";
+    "Google Maps: https://vexoia.com.br/m/clinic-1\n" +
+    "Waze: https://vexoia.com.br/w/clinic-1";
+  const ORIGINAL_APP_URL = process.env.APP_URL;
+  afterAll(() => {
+    process.env.APP_URL = ORIGINAL_APP_URL;
+  });
   const SEQUENCE_ON = {
     confirmationVideoUrl: "https://cdn/video.mp4",
     confirmationVideoCaption: null,
@@ -1846,6 +1861,7 @@ describe("mensagem de endereço no fim da confirmação de agendamento", () => {
     appointmentFindUniqueMock.mockResolvedValue({ scheduledAt: new Date("2026-10-08T12:00:00.000Z") });
     messageFindFirstMock.mockResolvedValue(null);
     claimAddressMessageMock.mockResolvedValue(true);
+    process.env.APP_URL = "https://vexoia.com.br";
   });
 
   it("com sequência (vídeo etc.): endereço vira o ÚLTIMO elo, depois da frase final", async () => {
@@ -1896,6 +1912,13 @@ describe("mensagem de endereço no fim da confirmação de agendamento", () => {
           direction: "OUTBOUND",
           sender: "SYSTEM",
           content: EXPECTED_TEXT,
+          addressCard: JSON.stringify({
+            title: "Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200",
+            buttons: [
+              { title: "Abrir no Google Maps", url: "https://maps.app.goo.gl/AbC123" },
+              { title: "Abrir no Waze", url: "https://waze.com/ul?ll=-23.561414,-46.655881&navigate=yes" },
+            ],
+          }),
           status: "PENDING",
           scheduledFor: new Date("2026-12-14T15:00:30.000Z"),
         },
@@ -1928,5 +1951,126 @@ describe("mensagem de endereço no fim da confirmação de agendamento", () => {
       expect(messageCreateMock).not.toHaveBeenCalled();
       expect(claimAddressMessageMock).toHaveBeenCalledTimes(1); // só o último caso chegou até a trava
     });
+  });
+});
+
+describe("agendamento novo x remarcação", () => {
+  const now = new Date("2026-12-14T18:00:00.000Z");
+
+  it("agendamento ativo ainda no futuro: é remarcação (move o mesmo)", () => {
+    const existing = { id: "a", scheduledAt: new Date("2026-12-16T18:00:00.000Z") };
+    expect(findReschedulableAppointment(existing, now)).toBe(existing);
+  });
+
+  it("agendamento ativo que já passou, ou nenhum: é agendamento novo", () => {
+    expect(findReschedulableAppointment({ id: "a", scheduledAt: new Date("2026-12-10T18:00:00.000Z") }, now)).toBeNull();
+    expect(findReschedulableAppointment(null, now)).toBeNull();
+  });
+});
+
+describe("fireAttendanceConfirmationSequence — remarcação (só a frase final)", () => {
+  const CLINIC = {
+    confirmationVideoUrl: "https://cdn/video.mp4",
+    confirmationVideoCaption: null,
+    attendanceTipMessage: null,
+    attendanceFinalMessage: null,
+    confirmationVideoCaptionEnabled: true,
+    confirmationVideoEnabled: true,
+    attendanceTipEnabled: true,
+    attendanceFinalEnabled: true,
+    accountType: "CLINIC",
+    address: "Rua A, 1",
+    googleMapsUrl: "https://maps.app.goo.gl/x",
+    googleMapsLat: -23.5,
+    googleMapsLng: -46.6,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-07T12:00:00.000Z"));
+    conversationFindUniqueMock.mockResolvedValue({ lead: { phone: "21998223038" } });
+    messageFindFirstMock.mockResolvedValue(null);
+    appointmentUpdateManyMock.mockResolvedValue({ count: 1 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sequência já enviada + remarcação pendente: cria SÓ a frase final com o dia novo, sem vídeo/cafezinho/endereço", async () => {
+    clinicFindUniqueMock.mockResolvedValue(CLINIC);
+    appointmentFindUniqueMock.mockResolvedValue({
+      scheduledAt: new Date("2026-10-09T18:00:00.000Z"),
+      confirmationVideoSentAt: new Date("2026-10-01T12:00:00.000Z"),
+      rescheduleFinalPendingAt: new Date("2026-10-07T11:59:00.000Z"),
+    });
+
+    const sent = await fireAttendanceConfirmationSequence({ appointmentId: "appt-1", clinicId: "clinic-1", conversationId: "conv-1" });
+
+    expect(sent).toBe(true);
+    expect(appointmentUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "appt-1", rescheduleFinalPendingAt: { not: null } },
+      data: { rescheduleFinalPendingAt: null },
+    });
+    expect(messageCreateMock).toHaveBeenCalledTimes(1);
+    const data = messageCreateMock.mock.calls[0]![0].data;
+    expect(data.content).toBe("Perfeito, até sexta."); // mesmo formato de hoje, com o dia NOVO
+    expect(data.mediaUrl).toBeUndefined();
+    expect(data.pendingAttendanceStep).toBeUndefined();
+    expect(data.scheduledFor).toEqual(new Date("2026-10-07T12:00:15.000Z"));
+  });
+
+  it("sequência já enviada e nenhuma remarcação pendente, ou frase final desmarcada: nada sai", async () => {
+    clinicFindUniqueMock.mockResolvedValue(CLINIC);
+    appointmentFindUniqueMock.mockResolvedValue({
+      scheduledAt: new Date("2026-10-09T18:00:00.000Z"),
+      confirmationVideoSentAt: new Date(),
+      rescheduleFinalPendingAt: null,
+    });
+    expect(await fireAttendanceConfirmationSequence({ appointmentId: "appt-1", clinicId: "clinic-1", conversationId: "conv-1" })).toBe(false);
+
+    clinicFindUniqueMock.mockResolvedValue({ ...CLINIC, attendanceFinalEnabled: false });
+    appointmentFindUniqueMock.mockResolvedValue({
+      scheduledAt: new Date("2026-10-09T18:00:00.000Z"),
+      confirmationVideoSentAt: new Date(),
+      rescheduleFinalPendingAt: new Date(),
+    });
+    expect(await fireAttendanceConfirmationSequence({ appointmentId: "appt-1", clinicId: "clinic-1", conversationId: "conv-1" })).toBe(false);
+    expect(messageCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("trava já pega por outra chamada: nada sai (uma vez por remarcação)", async () => {
+    clinicFindUniqueMock.mockResolvedValue(CLINIC);
+    appointmentFindUniqueMock.mockResolvedValue({
+      scheduledAt: new Date("2026-10-09T18:00:00.000Z"),
+      confirmationVideoSentAt: new Date(),
+      rescheduleFinalPendingAt: new Date(),
+    });
+    appointmentUpdateManyMock.mockResolvedValue({ count: 0 });
+    expect(await fireAttendanceConfirmationSequence({ appointmentId: "appt-1", clinicId: "clinic-1", conversationId: "conv-1" })).toBe(false);
+    expect(messageCreateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("buildWhatsappClinicLocation", () => {
+  const clinic = {
+    name: "Clínica Demo VEXO",
+    address: "Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200",
+    googleMapsUrl: "https://maps.app.goo.gl/x",
+    googleMapsLat: -23.561414,
+    googleMapsLng: -46.655881,
+  };
+
+  it("pino com as coordenadas do link, nome e endereço da clínica; texto curto como plano B", () => {
+    expect(buildWhatsappClinicLocation(clinic)).toEqual({
+      location: { latitude: -23.561414, longitude: -46.655881, name: "Clínica Demo VEXO", address: clinic.address },
+      fallbackText: `📍 ${clinic.address}\nGoogle Maps: https://maps.app.goo.gl/x`,
+    });
+  });
+
+  it("sem coordenadas ou sem endereço: nada (a confirmação já leva o endereço)", () => {
+    expect(buildWhatsappClinicLocation({ ...clinic, googleMapsLat: null })).toBeNull();
+    expect(buildWhatsappClinicLocation({ ...clinic, address: " " })).toBeNull();
   });
 });

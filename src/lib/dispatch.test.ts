@@ -67,16 +67,19 @@ vi.mock("@/lib/instagram", () => ({
 }));
 
 const sendWhatsappMessageMock = vi.fn();
+const sendWhatsappLocationMock = vi.fn();
 vi.mock("@/lib/whatsapp", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/whatsapp")>();
   return {
     ...actual,
     sendWhatsappMessage: (...args: unknown[]) => sendWhatsappMessageMock(...args),
+    sendWhatsappLocation: (...args: unknown[]) => sendWhatsappLocationMock(...args),
   };
 });
 
 const claimAddressMessageMock = vi.fn();
-vi.mock("@/lib/clinic-location", () => ({
+vi.mock("@/lib/clinic-location", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/clinic-location")>()),
   claimAddressMessage: (...args: unknown[]) => claimAddressMessageMock(...args),
 }));
 
@@ -1350,5 +1353,119 @@ describe("dispatchDueMessages — mensagem de endereço como último elo da sequ
     expect(createCall.data.content).toBe(FINAL_TEXT);
     expect(JSON.parse(createCall.data.pendingAttendanceStep)).toMatchObject({ remaining: ["address"], addressText: ADDRESS_TEXT });
     expect(claimAddressMessageMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("dispatchDueMessages — cartão do endereço (Instagram) e localização (WhatsApp)", () => {
+  let sendingClaims: Set<string>;
+  const CARD = {
+    title: "Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200",
+    buttons: [
+      { title: "Abrir no Google Maps", url: "https://maps.app.goo.gl/x" },
+      { title: "Abrir no Waze", url: "https://waze.com/ul?ll=-23.561414,-46.655881&navigate=yes" },
+    ],
+  };
+  const LOCATION = { latitude: -23.561414, longitude: -46.655881, name: "Clínica Demo", address: "Av. Paulista, 1578" };
+
+  function buildMessage(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      id: "msg-addr-1",
+      conversationId: "conv-1",
+      channel: "INSTAGRAM",
+      sender: "SYSTEM",
+      content: "📍 Av. Paulista, 1578\nGoogle Maps: https://vexoia.com.br/m/clinic-1",
+      mediaUrl: null,
+      pendingAttendanceStep: null,
+      clinicContactCard: null,
+      instagramConfirmationCard: null,
+      addressCard: JSON.stringify(CARD),
+      whatsappLocation: null,
+      isAppointmentConfirmation: false,
+      createdAt: new Date("2026-12-14T10:00:00.000Z"),
+      scheduledFor: new Date("2026-12-14T10:00:00.000Z"),
+      conversation: {
+        lead: { phone: "21998223038", igScopedId: "ig-scoped-1" },
+        clinic: {
+          whatsappInstanceName: "demo-vexo",
+          instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sendingClaims = new Set();
+    messageUpdateManyMock.mockImplementation(async (args: { where?: { id?: string }; data?: Record<string, unknown> }) => {
+      const id = args?.where?.id;
+      if (args?.data?.status === "SENDING") {
+        if (!id || sendingClaims.has(id)) return { count: 0 };
+        sendingClaims.add(id);
+        return { count: 1 };
+      }
+      return { count: 1 };
+    });
+    messageUpdateMock.mockResolvedValue({});
+    conversationUpdateMock.mockResolvedValue({});
+    conversationFindUniqueMock.mockResolvedValue({ status: "ACTIVE" });
+  });
+
+  it("Instagram aceita o cartão: título + 2 botões, nenhum texto extra, sem plano B registrado", async () => {
+    messageFindManyMock.mockResolvedValueOnce([buildMessage()]);
+    sendInstagramGenericTemplateCardMock.mockResolvedValue({ messageId: "ig-1" });
+
+    const result = await dispatchDueMessages();
+
+    expect(result.sent).toBe(1);
+    expect(sendInstagramGenericTemplateCardMock).toHaveBeenCalledWith(
+      expect.objectContaining({ title: CARD.title, buttons: CARD.buttons, recipientIgScopedId: "ig-scoped-1" })
+    );
+    expect(sendInstagramMessageMock).not.toHaveBeenCalled();
+    const sentUpdate = messageUpdateMock.mock.calls.find((c) => c[0].data.status === "SENT")![0];
+    expect(sentUpdate.data.fallbackReason).toBeUndefined();
+  });
+
+  it("Instagram recusa o cartão: vai o texto com links curtos e o motivo fica gravado (tela Status)", async () => {
+    messageFindManyMock.mockResolvedValueOnce([buildMessage()]);
+    sendInstagramGenericTemplateCardMock.mockRejectedValue(new Error("(#100) template not supported"));
+    sendInstagramMessageMock.mockResolvedValue({ messageId: "ig-2" });
+
+    const result = await dispatchDueMessages();
+
+    expect(result.sent).toBe(1);
+    expect(sendInstagramMessageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "📍 Av. Paulista, 1578\nGoogle Maps: https://vexoia.com.br/m/clinic-1" })
+    );
+    const sentUpdate = messageUpdateMock.mock.calls.find((c) => c[0].data.status === "SENT")![0];
+    expect(sentUpdate.data.fallbackReason).toMatch(/Cartão do endereço recusado.*template not supported/);
+  });
+
+  it("WhatsApp: manda a localização nativa (pino), sem texto", async () => {
+    messageFindManyMock.mockResolvedValueOnce([
+      buildMessage({ channel: "WHATSAPP", addressCard: null, whatsappLocation: JSON.stringify(LOCATION) }),
+    ]);
+    sendWhatsappLocationMock.mockResolvedValue(undefined);
+
+    const result = await dispatchDueMessages();
+
+    expect(result.sent).toBe(1);
+    expect(sendWhatsappLocationMock).toHaveBeenCalledWith("demo-vexo", "21998223038", LOCATION);
+    expect(sendWhatsappMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("WhatsApp: Evolution recusa a localização — vai o texto curto e o motivo fica gravado", async () => {
+    messageFindManyMock.mockResolvedValueOnce([
+      buildMessage({ channel: "WHATSAPP", addressCard: null, whatsappLocation: JSON.stringify(LOCATION) }),
+    ]);
+    sendWhatsappLocationMock.mockRejectedValue(new Error("Falha ao enviar localização via Evolution API (404): Not Found"));
+    sendWhatsappMessageMock.mockResolvedValue(undefined);
+
+    const result = await dispatchDueMessages();
+
+    expect(result.sent).toBe(1);
+    expect(sendWhatsappMessageMock).toHaveBeenCalledWith("demo-vexo", "21998223038", buildMessage().content);
+    const sentUpdate = messageUpdateMock.mock.calls.find((c) => c[0].data.status === "SENT")![0];
+    expect(sentUpdate.data.fallbackReason).toMatch(/Localização recusada pelo WhatsApp/);
   });
 });

@@ -184,6 +184,63 @@ export async function sendWhatsappMessage(instanceName: string | null | undefine
   }
 }
 
+// Localização nativa do WhatsApp (pino no mapa). Função separada de
+// propósito: quando a clínica passar pra API oficial (coexistência), só
+// esta função troca de implementação.
+export type WhatsappLocation = { latitude: number; longitude: number; name: string; address: string };
+
+export function encodeWhatsappLocation(location: WhatsappLocation): string {
+  return JSON.stringify(location);
+}
+
+export function decodeWhatsappLocation(raw: string): WhatsappLocation | null {
+  try {
+    const p = JSON.parse(raw);
+    if (
+      p &&
+      Number.isFinite(p.latitude) &&
+      Number.isFinite(p.longitude) &&
+      typeof p.name === "string" &&
+      typeof p.address === "string"
+    ) {
+      return p as WhatsappLocation;
+    }
+  } catch {
+    // JSON inválido — quem chama cai pro texto.
+  }
+  return null;
+}
+
+// Evolution API v2: POST /message/sendLocation/{instance}.
+export async function sendWhatsappLocation(
+  instanceName: string | null | undefined,
+  phoneE164: string,
+  location: WhatsappLocation
+): Promise<void> {
+  if (!instanceName) {
+    throw new Error("Clínica sem WhatsApp conectado (nenhuma instância configurada).");
+  }
+  const { baseUrl, apiKey } = evolutionBaseConfig();
+  const res = await fetch(`${baseUrl}/message/sendLocation/${instanceName}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: apiKey },
+    body: JSON.stringify({
+      number: normalizeBrazilianWhatsappNumber(phoneE164),
+      name: location.name,
+      address: location.address,
+      latitude: location.latitude,
+      longitude: location.longitude,
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    if (isInstanceNotFoundResponse(res.status, body)) {
+      throw new EvolutionInstanceNotFoundError(instanceName);
+    }
+    throw new Error(`Falha ao enviar localização via Evolution API (${res.status}): ${body}`);
+  }
+}
+
 export function formatWeeklySummaryMessage(params: {
   clinicName: string;
   weekStart: Date;
