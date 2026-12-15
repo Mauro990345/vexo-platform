@@ -47,6 +47,7 @@ import {
   applyTemplateVariables,
   getFollowUpWindowSettings,
   isFollowUpMessage,
+  renderFollowUpMessage,
 } from "@/lib/follow-up";
 import { nextValidSendTime } from "@/lib/follow-up-window";
 import { toChatHistory, toLabeledChatHistory } from "@/lib/chat-history";
@@ -390,6 +391,32 @@ export const RESULT_PHOTO_CAPTION_DELAY_MS = 2_000;
 // com ela — garante a ordem (foto nunca antes da legenda) por construção,
 // não só por scheduledFor/sentAt estarem na ordem certa.
 export const RESULT_PHOTO_DELAY_AFTER_CAPTION_MS = 2_000;
+
+// Áudio do orçamento (ver Clinic.budgetAudioUrl) — reaproveita os MESMOS
+// dois delays de RESULT_PHOTO_CAPTION_DELAY_MS/RESULT_PHOTO_DELAY_AFTER_CAPTION_MS
+// (acima) em vez de duplicar os mesmos dois números: o motivo é idêntico
+// (texto sai rápido, a mídia em si só é CRIADA depois que dispatch.ts
+// confirma o SENT do texto — nunca um relógio cego), só muda o que é
+// encadeado (PendingAttendanceStep "budgetAudio" em vez de "resultPhoto").
+//
+// Texto fixo mandado ANTES do áudio, com o nome do lead — ver
+// renderFollowUpMessage (follow-up.ts) pra como "{{primeiro_nome}}" é
+// preenchido (removido com limpeza, nunca deixa vírgula sobrando, se o
+// nome for desconhecido).
+export const BUDGET_AUDIO_INTRO_TEXT = "Anotei seu número, {{primeiro_nome}}! 👇";
+// Mandado no lugar do texto+áudio quando NÃO há áudio cadastrado
+// (Clinic.budgetAudioUrl null), E reaproveitado como
+// Message.budgetAudioFallbackText — dispatchOneMessage (dispatch.ts) manda
+// este texto se o envio do áudio em si esgotar as tentativas e falhar.
+export const BUDGET_AUDIO_FALLBACK_TEXT =
+  "Anotei seu número, {{primeiro_nome}}! Daqui a pouco te chamo no WhatsApp pra falar do orçamento. Se puder, " +
+  "já vai separando as medidas ou fotos do ambiente.";
+// Conteúdo de EXIBIÇÃO (histórico da conversa no CRM) da Message do áudio
+// em si — nunca mandado como texto de verdade ao lead (sendInstagramMessage
+// manda mediaUrl como anexo, ignora `content` nesse caso; ver dispatch.ts).
+// Mesmo papel exato de RESULT_PHOTO_MESSAGE_CONTENT (result-photo-message.ts).
+export const BUDGET_AUDIO_MESSAGE_CONTENT = "[áudio do orçamento]";
+
 // Usado quando Clinic.attendanceTipMessage está vazio (editável em
 // /crm/clinicas/[id]/agente-ia) — mesmo padrão de
 // DEFAULT_CONFIRMATION_VIDEO_CAPTION acima. Antes esse texto era escrito
@@ -624,7 +651,13 @@ export type PendingAttendanceStep =
       appointmentId: string;
       scheduledAtMs: number;
     }
-  | { next: "resultPhoto"; mediaUrl: string };
+  | { next: "resultPhoto"; mediaUrl: string }
+  // Terceiro elo reaproveitando o mesmo mecanismo — áudio do orçamento,
+  // contas STORE (ver BUDGET_AUDIO_INTRO_TEXT, mais abaixo, e
+  // Clinic.budgetAudioUrl). `fallbackText` viaja junto pra
+  // dispatchOneMessage (dispatch.ts) poder mandar esse texto no lugar se
+  // o envio do áudio em si acabar falhando (ver Message.budgetAudioFallbackText).
+  | { next: "budgetAudio"; mediaUrl: string; fallbackText: string };
 
 export function encodePendingAttendanceStep(step: PendingAttendanceStep): string {
   return JSON.stringify(step);
@@ -642,7 +675,8 @@ export function decodePendingAttendanceStep(raw: string): PendingAttendanceStep 
       parsed &&
       typeof parsed === "object" &&
       ((parsed.next === "attendance" && Array.isArray(parsed.remaining) && parsed.remaining.length > 0) ||
-        parsed.next === "resultPhoto")
+        parsed.next === "resultPhoto" ||
+        parsed.next === "budgetAudio")
     ) {
       return parsed as PendingAttendanceStep;
     }
@@ -2898,12 +2932,19 @@ export async function handleInboundInstagramMessage(
     // naturalmente ao receber o telefone, sem precisar de um aviso
     // genérico duplicado.
     if (clinic.accountType === "STORE" && conversation.sellerTransferConfirmedAt && !conversation.qualifiedLeadAlertSentAt) {
+      // Áudio (ou texto de fallback) do orçamento — trava própria
+      // (budgetAudioSentAt), nunca reenviado se o lead voltar a conversar
+      // depois nesta mesma conversa. Dobrado na MESMA escrita que já muda
+      // status/needsHumanReason/sellerTransferConfirmedAt acima, logo
+      // abaixo — sem query extra só pra isso.
+      const alreadySentBudgetAudio = Boolean(conversation.budgetAudioSentAt);
       await prisma.conversation.update({
         where: { id: conversation.id },
         data: {
           status: "NEEDS_HUMAN",
           needsHumanReason: "Lead qualificado — confirmou querer falar com o vendedor e informou o WhatsApp.",
           sellerTransferConfirmedAt: null,
+          ...(alreadySentBudgetAudio ? {} : { budgetAudioSentAt: new Date() }),
         },
       });
       await sendQualifiedLeadAlert({
@@ -2920,6 +2961,48 @@ export async function handleInboundInstagramMessage(
           content: turn.content,
         })),
       });
+
+      if (!alreadySentBudgetAudio) {
+        const fallbackText = renderFollowUpMessage(BUDGET_AUDIO_FALLBACK_TEXT, lead);
+        if (clinic.budgetAudioUrl) {
+          // Reaproveita o MESMO mecanismo de legenda->mídia encadeada que
+          // send_result_photo já usa (PendingAttendanceStep "resultPhoto")
+          // — o texto sai primeiro, como Message normal; só depois que
+          // dispatch.ts confirma o SENT dele é que a Message do áudio em
+          // si é criada (garante a ordem por construção, nunca um relógio
+          // cego). Se o envio do áudio esgotar as tentativas e falhar,
+          // dispatch.ts manda fallbackText no lugar (ver
+          // Message.budgetAudioFallbackText).
+          await prisma.message.create({
+            data: {
+              conversationId: conversation.id,
+              direction: "OUTBOUND",
+              sender: "AI",
+              content: renderFollowUpMessage(BUDGET_AUDIO_INTRO_TEXT, lead),
+              status: "PENDING",
+              scheduledFor: new Date(Date.now() + FAST_REPLY_DELAY_SECONDS * 1000),
+              pendingAttendanceStep: encodePendingAttendanceStep({
+                next: "budgetAudio",
+                mediaUrl: clinic.budgetAudioUrl,
+                fallbackText,
+              }),
+            },
+          });
+        } else {
+          // Sem áudio cadastrado — manda só o texto de fallback, sem
+          // tentar nenhum encadeamento.
+          await prisma.message.create({
+            data: {
+              conversationId: conversation.id,
+              direction: "OUTBOUND",
+              sender: "AI",
+              content: fallbackText,
+              status: "PENDING",
+              scheduledFor: new Date(Date.now() + FAST_REPLY_DELAY_SECONDS * 1000),
+            },
+          });
+        }
+      }
     }
   }
 

@@ -346,6 +346,25 @@ describe("sendInstagramMessage — tipo do anexo por extensão de mediaUrl", () 
     expect(body.message.attachment.type).toBe("video");
   });
 
+  // Áudio do orçamento (ver Clinic.budgetAudioUrl, conversation-pipeline.ts)
+  // — AAC/M4A/WAV, nunca "mp4" aqui de propósito (mp4 continua "video" em
+  // todo o resto do produto, ver comentário grande em attachmentTypeForMediaUrl).
+  it.each(["aac", "m4a", "wav"])('mediaUrl terminando em .%s vira attachment.type "audio"', async (extension) => {
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValue(jsonResponse(200, { message_id: "mid.audio" }));
+
+    await sendInstagramMessage({
+      accessTokenEnc: encryptToken("fake-token"),
+      igUserId: "999",
+      recipientIgScopedId: "17841400000000000",
+      mediaUrl: `https://app.vexo/uploads/budget-audio/orcamento.${extension}`,
+    });
+
+    const [, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(requestInit.body as string);
+    expect(body.message.attachment.type).toBe("audio");
+  });
+
   it("extensão em query string (?foo=bar.mp4) não engana a detecção — olha só o path", async () => {
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
     fetchMock.mockResolvedValue(jsonResponse(200, { message_id: "mid.query" }));

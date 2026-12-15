@@ -22,7 +22,7 @@ import {
   sendWhatsappCloudTestMessage,
   type EmbeddedSignupResult,
 } from "@/lib/whatsapp-cloud";
-import { saveUploadedAttachment, deleteUploadedAttachment } from "@/lib/uploads";
+import { saveUploadedAttachment, deleteUploadedAttachment, saveUploadedAudioAttachment } from "@/lib/uploads";
 import { validateBrazilianPhone } from "@/lib/whatsapp";
 import { isGoogleMapsUrl, resolveGoogleMapsCoordinates } from "@/lib/clinic-location";
 import {
@@ -236,6 +236,27 @@ export async function updateAiAgentSettings(clinicId: string, formData: FormData
   const attendanceTipEnabled = formData.get("attendanceTipEnabled") === "on";
   const attendanceFinalEnabled = formData.get("attendanceFinalEnabled") === "on";
 
+  // Áudio do orçamento — só aparece na tela (e só faz sentido) pra contas
+  // STORE (ver AccountType, BUDGET_AUDIO_INTRO_TEXT, conversation-pipeline.ts),
+  // mas lido/escrito aqui sem checar o tipo da conta — mesmo padrão do
+  // resto dos campos deste action (ex.: confirmationVideoUrl é lido mesmo
+  // numa conta onde não se aplica). Mesmo mecanismo de troca/remoção do
+  // vídeo acima, só a validação muda (saveUploadedAudioAttachment valida
+  // por extensão — AAC/M4A/WAV — não por MIME, ver uploads.ts).
+  const currentBudgetAudioUrl = String(formData.get("currentBudgetAudioUrl") ?? "").trim() || null;
+  const removeBudgetAudio = formData.get("removeBudgetAudio") === "on";
+  const budgetAudioFile = formData.get("budgetAudioFile");
+  const audioFile = budgetAudioFile instanceof File && budgetAudioFile.size > 0 ? budgetAudioFile : null;
+
+  let budgetAudioUrl = currentBudgetAudioUrl;
+  if (audioFile) {
+    budgetAudioUrl = await saveUploadedAudioAttachment(audioFile, "budget-audio");
+    await deleteUploadedAttachment(currentBudgetAudioUrl);
+  } else if (removeBudgetAudio) {
+    await deleteUploadedAttachment(currentBudgetAudioUrl);
+    budgetAudioUrl = null;
+  }
+
   await prisma.clinic.update({
     where: { id: clinicId },
     data: {
@@ -248,6 +269,7 @@ export async function updateAiAgentSettings(clinicId: string, formData: FormData
       confirmationVideoCaptionEnabled,
       attendanceTipEnabled,
       attendanceFinalEnabled,
+      budgetAudioUrl,
     },
   });
 

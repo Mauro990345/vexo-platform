@@ -101,6 +101,7 @@ vi.mock("@/lib/conversation-pipeline", async () => {
     ATTENDANCE_ITEM_DELAY_MS: actual.ATTENDANCE_ITEM_DELAY_MS,
     attendanceItemContent: actual.attendanceItemContent,
     RESULT_PHOTO_DELAY_AFTER_CAPTION_MS: actual.RESULT_PHOTO_DELAY_AFTER_CAPTION_MS,
+    BUDGET_AUDIO_MESSAGE_CONTENT: actual.BUDGET_AUDIO_MESSAGE_CONTENT,
     encodePendingAttendanceStep: actual.encodePendingAttendanceStep,
     decodePendingAttendanceStep: actual.decodePendingAttendanceStep,
     encodeClinicContactCard: actual.encodeClinicContactCard,
@@ -119,6 +120,7 @@ import {
   ATTENDANCE_TIP_DELAY_AFTER_VIDEO_MS,
   ATTENDANCE_FINAL_DELAY_AFTER_TIP_MS,
   RESULT_PHOTO_DELAY_AFTER_CAPTION_MS,
+  BUDGET_AUDIO_MESSAGE_CONTENT,
   encodePendingAttendanceStep,
   encodeClinicContactCard,
   CLINIC_CONTACT_CARD_SUBTITLE,
@@ -229,6 +231,26 @@ function buildResultPhotoCaptionMessage(step: Partial<PendingAttendanceStep & { 
     pendingAttendanceStep: encodePendingAttendanceStep({
       next: "resultPhoto",
       mediaUrl: RESULT_PHOTO_IMAGE_URL,
+      ...step,
+    } as PendingAttendanceStep),
+  });
+}
+
+// Áudio do orçamento (ver Clinic.budgetAudioUrl, conversation-pipeline.ts)
+// — terceiro elo do MESMO mecanismo (texto "Anotei seu número..." ->
+// áudio), contas STORE. fallbackText viaja no step pra virar
+// Message.budgetAudioFallbackText na mensagem do áudio criada a seguir.
+const BUDGET_AUDIO_URL = "https://cdn/budget-audio/orcamento.m4a";
+const BUDGET_AUDIO_FALLBACK = "Anotei seu número, Maria! Daqui a pouco te chamo no WhatsApp.";
+function buildBudgetAudioIntroMessage(step: Partial<PendingAttendanceStep & { next: "budgetAudio" }> = {}) {
+  return buildMessage({
+    id: "msg-budget-audio-intro-1",
+    sender: "AI",
+    content: "Anotei seu número, Maria! 👇",
+    pendingAttendanceStep: encodePendingAttendanceStep({
+      next: "budgetAudio",
+      mediaUrl: BUDGET_AUDIO_URL,
+      fallbackText: BUDGET_AUDIO_FALLBACK,
       ...step,
     } as PendingAttendanceStep),
   });
@@ -410,6 +432,77 @@ describe("dispatchDueMessages — cadeia de confirmação de presença (apresent
 
     const sentAt: Date = messageUpdateMock.mock.calls[0]![0].data.sentAt;
     expect(createCall.data.scheduledFor.getTime()).toBe(sentAt.getTime() + RESULT_PHOTO_DELAY_AFTER_CAPTION_MS);
+  });
+
+  // Mesmo mecanismo de despacho antecipado, terceiro elo (áudio do
+  // orçamento, contas STORE) — ver PendingAttendanceStep "budgetAudio",
+  // conversation-pipeline.ts. budgetAudioFallbackText viaja pra Message do
+  // áudio, pro texto de fallback poder sair se ESTE envio específico falhar.
+  it("texto 'Anotei seu número...' enviado com sucesso cria o áudio (último elo) com mediaUrl e budgetAudioFallbackText, sem novo pendingAttendanceStep", async () => {
+    const intro = buildBudgetAudioIntroMessage();
+    messageFindManyMock.mockResolvedValueOnce([intro]);
+
+    const result = await dispatchDueMessages();
+
+    expect(result.sent).toBe(1);
+    expect(result.failed).toBe(0);
+    expect(messageCreateMock).toHaveBeenCalledTimes(1);
+
+    const createCall = messageCreateMock.mock.calls[0]![0];
+    expect(createCall.data.conversationId).toBe("conv-1");
+    expect(createCall.data.sender).toBe("AI");
+    expect(createCall.data.content).toBe(BUDGET_AUDIO_MESSAGE_CONTENT);
+    expect(createCall.data.mediaUrl).toBe(BUDGET_AUDIO_URL);
+    expect(createCall.data.budgetAudioFallbackText).toBe(BUDGET_AUDIO_FALLBACK);
+    expect(createCall.data.status).toBe("PENDING");
+    expect(createCall.data.pendingAttendanceStep).toBeUndefined();
+
+    const sentAt: Date = messageUpdateMock.mock.calls[0]![0].data.sentAt;
+    expect(createCall.data.scheduledFor.getTime()).toBe(sentAt.getTime() + RESULT_PHOTO_DELAY_AFTER_CAPTION_MS);
+  });
+
+  // Furo que esta trava evita: sem isso, o lead que acabou de passar o
+  // WhatsApp ficaria sem ABSOLUTAMENTE NENHUMA resposta se o envio do
+  // áudio falhar (a Message anterior, "Anotei seu número...", já saiu —
+  // só o áudio em si falhou). dispatchOneMessage cria um texto novo com o
+  // MESMO conteúdo de budgetAudioFallbackText no lugar, além de marcar a
+  // Message do áudio como FAILED (visível no Status) — nunca os dois
+  // efeitos sem o outro.
+  it("áudio do orçamento falha ao enviar: cria o texto de fallback (budgetAudioFallbackText) além de marcar a Message do áudio como FAILED", async () => {
+    const audioMessage = buildMessage({
+      id: "msg-budget-audio-1",
+      sender: "AI",
+      content: BUDGET_AUDIO_MESSAGE_CONTENT,
+      mediaUrl: BUDGET_AUDIO_URL,
+      budgetAudioFallbackText: BUDGET_AUDIO_FALLBACK,
+      pendingAttendanceStep: null,
+    });
+    messageFindManyMock.mockResolvedValueOnce([audioMessage]);
+    sendInstagramMessageMock.mockRejectedValueOnce(new Error("Falha simulada no envio do áudio"));
+
+    const result = await dispatchDueMessages();
+
+    expect(result.sent).toBe(0);
+    expect(result.failed).toBe(1);
+    expect(messageUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "msg-budget-audio-1" }, data: expect.objectContaining({ status: "FAILED" }) })
+    );
+    expect(messageCreateMock).toHaveBeenCalledTimes(1);
+    const fallbackCall = messageCreateMock.mock.calls[0]![0];
+    expect(fallbackCall.data.conversationId).toBe("conv-1");
+    expect(fallbackCall.data.content).toBe(BUDGET_AUDIO_FALLBACK);
+    expect(fallbackCall.data.status).toBe("PENDING");
+    expect(fallbackCall.data.mediaUrl).toBeUndefined();
+  });
+
+  it("Message sem budgetAudioFallbackText (qualquer outra mensagem com mídia) falhando NÃO cria nenhum texto extra", async () => {
+    const video = buildVideoMessage();
+    messageFindManyMock.mockResolvedValueOnce([video]);
+    sendInstagramMessageMock.mockRejectedValueOnce(new Error("Falha simulada no envio do vídeo"));
+
+    await dispatchDueMessages();
+
+    expect(messageCreateMock).not.toHaveBeenCalled();
   });
 
   it("remarcação entre elos corta a frase final: appointment.scheduledAt diferente do capturado na apresentação (scheduledAtMs) impede a criação do último elo", async () => {
