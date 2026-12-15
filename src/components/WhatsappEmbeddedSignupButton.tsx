@@ -158,12 +158,15 @@ export function WhatsappEmbeddedSignupButton({
         config_id: configId,
         response_type: "code",
         override_default_response_type: true,
+        // Embedded Signup v4: a versão vem da configuração (config_id) no
+        // painel da Meta, não daqui; o retorno com WABA/número chega sempre
+        // (por isso sem sessionInfoVersion, que era da v2).
         extras: {
           setup: {},
           // Coexistência: oferece usar o número que já está no app
-          // WhatsApp Business (sem perder o app nem o histórico).
+          // WhatsApp Business (sem perder o app nem o histórico). A v4
+          // continua pedindo isto para o fluxo de coexistência.
           featureType: "whatsapp_business_app_onboarding",
-          sessionInfoVersion: "3",
         },
       }
     );
