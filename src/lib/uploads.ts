@@ -28,6 +28,19 @@ export const ALLOWED_EXTENSION_BY_MIME: Record<string, string> = {
   "video/webm": "webm",
 };
 
+// Áudio do orçamento (ver Clinic.budgetAudioUrl, conversation-pipeline.ts) —
+// exatamente os 3 formatos que a Instagram Messaging API aceita de verdade
+// pra envio de áudio (confirmado na documentação oficial da Meta: AAC, M4A,
+// WAV, MP4 — MP4 fica de fora de propósito aqui pra nunca ambiguar com
+// vídeo, ver attachmentTypeForMediaUrl em instagram.ts, que já usa .mp4
+// como vídeo em todo o resto do produto). Validado pela EXTENSÃO do nome do
+// arquivo, não pelo MIME — ao contrário de imagem/vídeo (ALLOWED_EXTENSION_BY_MIME,
+// acima), o MIME de áudio é inconsistente entre celular/navegador (iPhone
+// manda "audio/x-m4a" ou "audio/mp4" pro mesmo .m4a; Android às vezes manda
+// "application/octet-stream"), então confiar nele rejeitaria arquivos
+// válidos com frequência.
+export const ALLOWED_AUDIO_EXTENSIONS = new Set(["aac", "m4a", "wav"]);
+
 export function resolveUploadPath(subdir: string, filename: string): string {
   return path.join(UPLOAD_ROOT, subdir, filename);
 }
@@ -39,6 +52,31 @@ export async function saveUploadedAttachment(file: File, subdir: string): Promis
   const extension = ALLOWED_EXTENSION_BY_MIME[file.type];
   if (!extension) {
     throw new Error("Formato não suportado — envie uma imagem (JPG/PNG/WEBP/GIF) ou vídeo (MP4/MOV/WEBM).");
+  }
+
+  const dir = path.join(UPLOAD_ROOT, subdir);
+  await mkdir(dir, { recursive: true });
+
+  const filename = `${randomUUID()}.${extension}`;
+  const buffer = Buffer.from(await file.arrayBuffer());
+  await writeFile(path.join(dir, filename), buffer);
+
+  return `/uploads/${subdir}/${filename}`;
+}
+
+// Mesma mecânica de saveUploadedAttachment (acima), só a validação muda —
+// ver ALLOWED_AUDIO_EXTENSIONS pro motivo de validar por extensão, não MIME.
+export async function saveUploadedAudioAttachment(file: File, subdir: string): Promise<string> {
+  if (file.size === 0) throw new Error("Arquivo vazio.");
+  if (file.size > MAX_BYTES) throw new Error("Arquivo maior que 25MB — escolha um arquivo menor.");
+
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  if (!ALLOWED_AUDIO_EXTENSIONS.has(extension)) {
+    throw new Error(
+      "Formato não aceito pelo Instagram para áudio — envie M4A, WAV ou AAC. Atenção: uma nota de voz " +
+        "encaminhada direto do WhatsApp normalmente é .OPUS/.OGG e NÃO funciona — grave pelo aplicativo de " +
+        'gravação de voz do próprio celular (no iPhone, "Memos de Voz" exporta em M4A) e envie esse arquivo.'
+    );
   }
 
   const dir = path.join(UPLOAD_ROOT, subdir);

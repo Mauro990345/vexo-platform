@@ -2013,3 +2013,27 @@ plano B em texto (cartão do endereço recusado pelo Instagram ou localização 
 últimos 7 dias. Mesmo cartão das falhas (`rounded-xl border-vexo-border bg-vexo-surface p-3
 text-xs`), mas o motivo vai em caixa âmbar (`vexo-warning`), não vermelha: a mensagem chegou, só não
 no formato principal. Sem botões.
+
+## Áudio após o orçamento (contas Loja) — Agente de IA > Prompt de conversação
+
+Quando o lead confirma querer o orçamento (`offer_seller_transfer`/`classifySellerTransferReply`,
+conversation-pipeline.ts) e o WhatsApp dele é salvo, a IA manda um texto curto seguido de um áudio
+fixo gravado pelo dono/vendedor (mesmo áudio pra todo lead da conta). Tela pra cadastrar esse áudio:
+
+- **Nova seção "Áudio após o orçamento"** dentro do MESMO formulário "Prompt de conversação da IA"
+  (Agente de IA, aba Prompt — action `updateAiAgentSettings`), logo acima do botão "Salvar
+  configuração" — condicional: só aparece quando `accountType === "STORE"` (mesmo padrão de
+  `isStoreAccount` já usado pra relabelar a aba "Fotos do catálogo" na mesma tela). Separador
+  `border-t` + título em `uppercase tracking-wide`, igual ao "Configurações auxiliares" logo acima.
+- **Upload/troca/remoção** — exatamente o mesmo padrão visual de `AttendanceVideoSettings` (vídeo
+  de confirmação, mesma tela): link "Ouvir áudio atual" + checkbox "Remover" quando já existe um
+  áudio salvo, campo de arquivo abaixo, texto de ajuda compacto. Sem toggle "Enviar" (ao contrário
+  do vídeo) — o áudio sempre dispara quando cadastrado, não tem passo opcional na sequência.
+  Diferente do vídeo, não é um componente cliente próprio (`AttendanceVideoSettings.tsx`) — é
+  markup direto na página (Server Component), porque não há nenhuma dependência entre campos aqui
+  (vídeo precisa sincronizar 2 caixinhas "Enviar" entre si; áudio não tem nenhuma).
+- **Texto de ajuda** explica os 3 formatos aceitos (M4A/WAV/AAC, até 25MB — os que a Instagram
+  Messaging API aceita de verdade pra áudio) e avisa que uma nota de voz encaminhada direto do
+  WhatsApp normalmente vem em OPUS/OGG e não funciona — precisa gravar pelo app de gravação de voz
+  do próprio celular. Mesmo aviso repetido na mensagem de erro se um arquivo for rejeitado.
+- Nenhuma cor, tamanho ou espaçamento novo — mesmas classes do resto da tela.

@@ -188,6 +188,52 @@ export default async function ClinicAiAgentPage({ params }: { params: { id: stri
                     </div>
                   </div>
 
+                  {isStoreAccount && (
+                    <div className="space-y-1.5 border-t border-vexo-border pt-3.5">
+                      <h3 className="text-caption font-medium uppercase tracking-wide text-vexo-muted">
+                        Áudio após o orçamento
+                      </h3>
+                      <div>
+                        <label className="mb-1 block text-xs text-vexo-muted" htmlFor="budgetAudioFile">
+                          Áudio enviado quando o lead confirma o orçamento e passa o WhatsApp
+                        </label>
+                        {clinic.budgetAudioUrl && (
+                          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5">
+                            <a
+                              href={clinic.budgetAudioUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="min-w-0 truncate text-xs text-vexo-accent hover:underline"
+                            >
+                              Ouvir áudio atual
+                            </a>
+                            <label className="flex shrink-0 items-center gap-1 text-card text-vexo-muted">
+                              <input type="checkbox" name="removeBudgetAudio" className="rounded border-vexo-border" />
+                              Remover
+                            </label>
+                          </div>
+                        )}
+                        <input type="hidden" name="currentBudgetAudioUrl" value={clinic.budgetAudioUrl ?? ""} />
+                        <input
+                          id="budgetAudioFile"
+                          name="budgetAudioFile"
+                          type="file"
+                          accept=".aac,.m4a,.wav,audio/aac,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav"
+                          className="block w-full text-xs text-vexo-muted file:mr-2 file:rounded-lg file:border file:border-vexo-border file:bg-vexo-bg file:px-2.5 file:py-1.5 file:text-xs file:text-vexo-fg hover:file:border-vexo-accent"
+                        />
+                        <p className="mt-1 text-caption text-vexo-muted">
+                          {clinic.budgetAudioUrl ? "Escolher um novo arquivo substitui o atual. " : ""}
+                          M4A, WAV ou AAC — até 25MB (formatos aceitos pelo Instagram pra áudio). Grave pelo
+                          app de gravação de voz do próprio celular (no iPhone, "Memos de Voz" exporta em
+                          M4A) — uma nota de voz encaminhada direto do WhatsApp normalmente é .OPUS/.OGG e
+                          não funciona. Igual pra todo lead desta conta, enviado uma única vez por conversa,
+                          logo depois do texto "Anotei seu número, ...!". Sem áudio cadastrado, a IA manda só
+                          um texto no lugar.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   <Button type="submit" variant="primary">
                     Salvar configuração
                   </Button>

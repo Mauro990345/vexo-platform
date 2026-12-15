@@ -15,6 +15,7 @@ import {
   CLINIC_CONTACT_CARD_BUTTON_TITLE,
   decodeInstagramConfirmationCard,
   INSTAGRAM_CONFIRMATION_CARD_ENABLED,
+  BUDGET_AUDIO_MESSAGE_CONTENT,
 } from "@/lib/conversation-pipeline";
 import { RESULT_PHOTO_MESSAGE_CONTENT } from "@/lib/result-photo-message";
 
@@ -557,6 +558,29 @@ async function dispatchOneMessage(
         return { message: { ...created, conversation: message.conversation }, delayMs: RESULT_PHOTO_DELAY_AFTER_CAPTION_MS };
       }
 
+      // Terceiro elo do mesmo mecanismo — áudio do orçamento, contas STORE
+      // (ver PendingAttendanceStep "budgetAudio", BUDGET_AUDIO_INTRO_TEXT,
+      // conversation-pipeline.ts). budgetAudioFallbackText viaja na Message
+      // criada aqui — se ESTE envio específico esgotar as tentativas e
+      // cair FAILED (catch lá embaixo), uma Message de texto com esse
+      // conteúdo é criada no lugar, pro lead nunca ficar sem resposta
+      // depois de passar o WhatsApp. Último elo deste mini-fluxo também.
+      if (step.next === "budgetAudio") {
+        const created = await tx.message.create({
+          data: {
+            conversationId: message.conversationId,
+            direction: "OUTBOUND",
+            sender: "AI",
+            content: BUDGET_AUDIO_MESSAGE_CONTENT,
+            mediaUrl: step.mediaUrl,
+            budgetAudioFallbackText: step.fallbackText,
+            status: "PENDING",
+            scheduledFor: new Date(now.getTime() + RESULT_PHOTO_DELAY_AFTER_CAPTION_MS),
+          },
+        });
+        return { message: { ...created, conversation: message.conversation }, delayMs: RESULT_PHOTO_DELAY_AFTER_CAPTION_MS };
+      }
+
       // step.next === "attendance" — sequência de confirmação de presença
       // (ver buildAttendanceSequenceItems/ATTENDANCE_ITEM_DELAY_MS,
       // conversation-pipeline.ts): `remaining` é a lista dos itens AINDA
@@ -680,6 +704,36 @@ async function dispatchOneMessage(
         `[vexo] Elo da sequência de confirmação de presença falhou — o próximo elo nunca será criado (conversa ${message.conversationId}, mensagem ${message.id}).`
       );
     }
+
+    // Áudio do orçamento (contas STORE, ver PendingAttendanceStep
+    // "budgetAudio"/Clinic.budgetAudioUrl, conversation-pipeline.ts)
+    // esgotou as tentativas — o lead já recebeu o texto "Anotei seu
+    // número..." antes deste elo, então deixar só isso (sem nada depois)
+    // deixaria a conversa parecendo "morta" de novo. Cria o texto de
+    // fallback (budgetAudioFallbackText, viajou junto nesta Message desde
+    // que foi criada) no lugar — best-effort, numa try/catch própria: uma
+    // falha aqui não pode virar uma SEGUNDA exceção não tratada por cima
+    // da falha original do áudio.
+    if (message.budgetAudioFallbackText) {
+      try {
+        await prisma.message.create({
+          data: {
+            conversationId: message.conversationId,
+            direction: "OUTBOUND",
+            sender: "AI",
+            content: message.budgetAudioFallbackText,
+            status: "PENDING",
+            scheduledFor: new Date(Date.now() + 1_000),
+          },
+        });
+      } catch (fallbackErr) {
+        console.error(
+          `[vexo] Falha ao criar o texto de fallback do áudio do orçamento (conversa ${message.conversationId}, mensagem ${message.id}):`,
+          fallbackErr
+        );
+      }
+    }
+
     // Catch própria pro update em si — se ATÉ marcar como FAILED falhar,
     // não deixa isso também virar uma exceção não tratada que travaria o
     // resto da fila de novo, exatamente o bug que essa mudança corrige.

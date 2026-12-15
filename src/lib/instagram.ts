@@ -149,6 +149,14 @@ export async function markInstagramNeedsReconnectByIgUserId(igUserId: string, re
 // das fotos de resultado existirem.
 const IMAGE_MEDIA_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 
+// Áudio do orçamento (ver Clinic.budgetAudioUrl, conversation-pipeline.ts)
+// — mesmas 3 extensões aceitas na criação do upload (ALLOWED_AUDIO_EXTENSIONS,
+// uploads.ts). De propósito SEM "mp4" aqui (mesmo a Instagram Messaging API
+// aceitando mp4 como áudio também) — mp4 já significa vídeo em todo o resto
+// deste arquivo (vídeo de confirmação, anexo de follow-up), então deixar
+// de fora evita qualquer ambiguidade entre os dois usos.
+const AUDIO_MEDIA_EXTENSIONS = new Set(["aac", "m4a", "wav"]);
+
 // Bug real em produção: o payload de anexo SEMPRE declarava
 // `type: "video"`, mesmo quando mediaUrl era uma foto de resultado
 // (ResultPhoto.imageUrl, JPG/PNG/WEBP/GIF — ver send_result_photo,
@@ -157,11 +165,13 @@ const IMAGE_MEDIA_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 // como vídeo é rejeitada (a Message correspondente fica FAILED, nunca sai
 // pro lead). Esse mediaUrl é usado também pelo vídeo de confirmação de
 // agendamento e pelo anexo de follow-up, por isso o default continua
-// "video" pra qualquer extensão não reconhecida como imagem.
-function attachmentTypeForMediaUrl(mediaUrl: string): "image" | "video" {
+// "video" pra qualquer extensão não reconhecida como imagem nem áudio.
+function attachmentTypeForMediaUrl(mediaUrl: string): "image" | "video" | "audio" {
   const withoutQueryOrFragment = mediaUrl.split(/[?#]/)[0] ?? mediaUrl;
   const extension = withoutQueryOrFragment.split(".").pop()?.toLowerCase() ?? "";
-  return IMAGE_MEDIA_EXTENSIONS.has(extension) ? "image" : "video";
+  if (IMAGE_MEDIA_EXTENSIONS.has(extension)) return "image";
+  if (AUDIO_MEDIA_EXTENSIONS.has(extension)) return "audio";
+  return "video";
 }
 
 export async function sendInstagramMessage(params: {

@@ -86,6 +86,18 @@ model Clinic {
   // CLINIC.
   ownerWhatsappNumber String?
 
+  // Áudio fixo (igual pra todo lead desta conta) enviado logo depois que o
+  // lead confirma querer o orçamento E o WhatsApp dele é salvo — contas
+  // STORE só (ver offer_seller_transfer/classifySellerTransferReply,
+  // Conversation.budgetAudioSentAt). Gravado uma vez pelo dono/vendedor,
+  // trocado/removido quando quiser — ver agente-ia/page.tsx. Formatos
+  // aceitos pelo Instagram: AAC, M4A, WAV (ver ALLOWED_AUDIO_EXTENSIONS,
+  // uploads.ts) — nota de voz encaminhada direto do WhatsApp normalmente é
+  // OPUS/OGG e não é aceita, precisa ser gravada pelo app de gravação de
+  // voz do celular. Sem áudio cadastrado (null), o fluxo manda só o texto
+  // de fallback (ver BUDGET_AUDIO_FALLBACK_TEXT, conversation-pipeline.ts).
+  budgetAudioUrl String?
+
   // Interruptores por clínica (padrão desligado) — parte do enxugamento do
   // atendimento humano: liga/desliga o aviso à secretária
   // (escalateToHuman/o bloco needsHuman, conversation-pipeline.ts) e os
@@ -787,6 +799,13 @@ model Conversation {
   // este campo é limpo — mesma trava final de qualifiedLeadAlertSentAt.
   sellerTransferConfirmedAt DateTime?
 
+  // Trava de "uma vez só" do áudio (ou texto de fallback) enviado logo
+  // depois da confirmação do orçamento + WhatsApp salvo (ver
+  // Clinic.budgetAudioUrl, BUDGET_AUDIO_INTRO_TEXT, conversation-pipeline.ts)
+  // — marcado no mesmo instante em que o texto/áudio é enfileirado, nunca
+  // reenviado se o lead voltar a conversar depois nesta mesma conversa.
+  budgetAudioSentAt DateTime?
+
   // Diagnóstico POR CONVERSA da última vez que o classificador do gatilho
   // SILENCE (classifyConversation, chamado por processSilentConversations
   // em follow-up.ts) avaliou esta conversa — bug real reportado: uma
@@ -995,6 +1014,14 @@ model Message {
   // Motivo de ter saído pelo plano B (cartão/localização recusados) —
   // mensagem foi entregue (SENT), mas a falha aparece na tela Status.
   fallbackReason String? @db.Text
+
+  // Preenchido só na Message do áudio do orçamento (ver PendingAttendanceStep
+  // "budgetAudio", Clinic.budgetAudioUrl, conversation-pipeline.ts) — se o
+  // envio desta Message específica esgotar as tentativas (dispatchOneMessage,
+  // src/lib/dispatch.ts) e cair FAILED, uma NOVA Message de texto com este
+  // conteúdo é criada no lugar, pro lead nunca ficar sem nenhuma resposta
+  // depois de passar o WhatsApp. null em qualquer outra Message.
+  budgetAudioFallbackText String? @db.Text
 
   createdAt DateTime @default(now())
   // Usado só pra detectar uma mensagem presa em SENDING (processo do

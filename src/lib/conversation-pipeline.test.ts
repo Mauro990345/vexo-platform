@@ -161,6 +161,8 @@ import {
   buildSellerTransferConfirmedContext,
   processSellerTransferTimeouts,
   SELLER_TRANSFER_OFFER_EXPIRES_AFTER_MS,
+  encodePendingAttendanceStep,
+  decodePendingAttendanceStep,
 } from "@/lib/conversation-pipeline";
 
 // Bug real corrigido (ver comentário grande em buildAvailabilityCheck):
@@ -616,6 +618,25 @@ describe("encodeClinicContactCard / decodeClinicContactCard", () => {
 
   it("JSON válido mas incompleto (faltando campo) devolve null", () => {
     expect(decodeClinicContactCard(JSON.stringify({ clinicId: "clinic-1" }))).toBeNull();
+  });
+});
+
+// Terceiro elo do mesmo mecanismo de despacho antecipado que "resultPhoto"
+// já usa (ver comentário grande em dispatch.ts) — áudio do orçamento,
+// contas STORE (ver Clinic.budgetAudioUrl, BUDGET_AUDIO_INTRO_TEXT).
+describe("encodePendingAttendanceStep / decodePendingAttendanceStep — variante 'budgetAudio'", () => {
+  it("round-trip preserva mediaUrl e fallbackText", () => {
+    const step = {
+      next: "budgetAudio" as const,
+      mediaUrl: "https://cdn/budget-audio/orcamento.m4a",
+      fallbackText: "Anotei seu número, Maria! Daqui a pouco te chamo no WhatsApp.",
+    };
+
+    expect(decodePendingAttendanceStep(encodePendingAttendanceStep(step))).toEqual(step);
+  });
+
+  it("JSON válido mas de outro formato (next desconhecido) devolve null", () => {
+    expect(decodePendingAttendanceStep(JSON.stringify({ next: "outraCoisa", mediaUrl: "x" }))).toBeNull();
   });
 });
 
