@@ -517,6 +517,9 @@ enum BriefingVexoGoal {
   REDUCE_NO_SHOW
   STOP_DEPENDING_ON_PAID_ADS
   OTHER
+  // Só na versão Loja do formulário (ver BriefingForm).
+  SELL_MORE
+  ANSWER_CUSTOMERS_FASTER
 }
 
 // Respostas do formulário de briefing de onboarding — uma por clínica
@@ -563,6 +566,21 @@ model Briefing {
   // Ticket médio dos procedimentos — valor aproximado, texto livre (não
   // estruturado, mesmo espírito de advertisingMonthlySpend acima).
   averageTicket String
+
+  // Endereço (obrigatório na versão Clínica, opcional na Loja). Também
+  // preenche Clinic.address, só se a conta ainda não tiver endereço.
+  addressZip        String?
+  addressStreet     String?
+  addressNumber     String?
+  addressComplement String?
+  addressDistrict   String?
+  addressCity       String?
+  addressState      String?
+
+  // WhatsApp informado no formulário: da clínica (versão Clínica) ou do
+  // vendedor/dono para a transferência (versão Loja — também preenche
+  // Clinic.ownerWhatsappNumber, só se ainda estiver vazio).
+  contactWhatsapp String?
 
   submittedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt

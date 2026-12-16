@@ -2078,3 +2078,11 @@ fixo gravado pelo dono/vendedor (mesmo áudio pra todo lead da conta). Tela pra 
   WhatsApp normalmente vem em OPUS/OGG e não funciona — precisa gravar pelo app de gravação de voz
   do próprio celular. Mesmo aviso repetido na mensagem de erro se um arquivo for rejeitado.
 - Nenhuma cor, tamanho ou espaçamento novo — mesmas classes do resto da tela.
+
+## Briefing — duas versões (Clínica / Loja), endereço e WhatsApp
+
+- Mesmo link `/briefing/<token>`; a versão sai de `Clinic.accountType`. Textos de cada versão ficam em `getBriefingCopy` (`src/lib/briefing.ts`) — a versão Loja não fala de clínica, procedimento, consulta, paciente nem agenda.
+- Bloco de endereço: `fieldset` com legenda no mesmo estilo dos rótulos (`text-sm font-medium`), campos `inputClass` empilhados com `gap-2`; Número+Complemento lado a lado (`grid-cols-2`) e Cidade+UF lado a lado (`grid-cols-[1fr_5.5rem]`, UF em `select`). CEP com máscara e busca no ViaCEP; aviso curto em `text-xs text-vexo-muted` ao lado ("Buscando...", "CEP não encontrado — preencha à mão.").
+- Obrigatório na Clínica; opcional na Loja ("se tiver loja física").
+- WhatsApp: `type="tel"` com máscara `(00) 00000-0000`.
+- Mobile: cartão com `p-4` (`sm:p-6`) e margens menores na página pra caber em tela estreita.
