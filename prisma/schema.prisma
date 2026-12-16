@@ -2192,6 +2192,8 @@ model WhatsappCloudAccount {
   businessId         String? // portfólio empresarial do cliente na Meta
   displayPhoneNumber String? // ex.: "+55 11 98765-4321", como a Meta devolve
   verifiedName       String? // nome comercial exibido no WhatsApp
+  qualityRating      String? // ex.: "GREEN" — só na conexão manual (teste), prova "gerenciamento" no vídeo da Meta
+  phoneStatus        String? // ex.: "CONNECTED" — idem
 
   // Token do "usuário do sistema de integração empresarial" devolvido pela
   // troca do código do Embedded Signup — criptografado em repouso (ver

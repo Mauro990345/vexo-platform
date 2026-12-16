@@ -10,9 +10,11 @@ import { RefreshOnFocus } from "@/components/RefreshOnFocus";
 import { ConnectionLinkButton } from "@/components/ConnectionLinkButton";
 import { ConnectionBundleButton } from "@/components/ConnectionBundleButton";
 import { WhatsappEmbeddedSignupButton } from "@/components/WhatsappEmbeddedSignupButton";
+import { WhatsappCloudManualConnectForm } from "@/components/WhatsappCloudManualConnectForm";
 import { getWhatsappCloudPublicConfig } from "@/lib/whatsapp-cloud";
 import {
   connectWhatsappCloudAction,
+  connectWhatsappCloudManualAction,
   disconnectGoogleCalendarAction,
   disconnectInstagramAction,
   disconnectWhatsappAction,
@@ -163,6 +165,7 @@ export default async function ClinicConexoesPage({
 }) {
   const session = await requireInternalOrReviewerSession(params.id);
   const readOnly = session.user.role === "REVIEWER";
+  const isAdmin = session.user.role === "INTERNAL_ADMIN";
 
   const clinic = await prisma.clinic.findUnique({
     where: { id: params.id },
@@ -337,35 +340,41 @@ export default async function ClinicConexoesPage({
           mesmo acabamento do bloco "Onboarding remoto do cliente". Só pra
           equipe interna (Revisor não vê). */}
       {!readOnly && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-block border border-vexo-border bg-vexo-surface p-block">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-sm font-semibold">
-              <WhatsAppGlyphIcon className="h-4 w-4" />
-              WhatsApp oficial
-            </p>
-            <p className="mt-0.5 flex items-center gap-1 text-xs text-vexo-muted">
-              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${whatsappCloud ? "bg-vexo-success" : "bg-vexo-muted"}`} />
-              {whatsappCloud
-                ? `Conectado · ${whatsappCloud.displayPhoneNumber ?? whatsappCloud.phoneNumberId}`
-                : "API oficial da Meta, com o número do app WhatsApp Business."}
-            </p>
+        <div className="flex flex-col gap-2 rounded-block border border-vexo-border bg-vexo-surface p-block">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                <WhatsAppGlyphIcon className="h-4 w-4" />
+                WhatsApp oficial
+              </p>
+              <p className="mt-0.5 flex items-center gap-1 text-xs text-vexo-muted">
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${whatsappCloud ? "bg-vexo-success" : "bg-vexo-muted"}`} />
+                {whatsappCloud
+                  ? `Conectado · ${whatsappCloud.displayPhoneNumber ?? whatsappCloud.phoneNumberId}`
+                  : "API oficial da Meta, com o número do app WhatsApp Business."}
+              </p>
+            </div>
+            {whatsappCloud || whatsappCloudConfig.missing.length > 0 ? (
+              <Link
+                href={`${base}/whatsapp-oficial`}
+                className="rounded-control border border-vexo-accent px-1.5 py-1 text-card font-medium text-vexo-accent hover:bg-vexo-accent/10"
+              >
+                Abrir
+              </Link>
+            ) : (
+              <WhatsappEmbeddedSignupButton
+                appId={whatsappCloudConfig.appId!}
+                configId={whatsappCloudConfig.configId!}
+                graphApiVersion={whatsappCloudConfig.graphApiVersion}
+                connectAction={connectWhatsappCloudAction.bind(null, clinic.id)}
+                successHref={`${base}/whatsapp-oficial`}
+              />
+            )}
           </div>
-          {whatsappCloud || whatsappCloudConfig.missing.length > 0 ? (
-            <Link
-              href={`${base}/whatsapp-oficial`}
-              className="rounded-control border border-vexo-accent px-1.5 py-1 text-card font-medium text-vexo-accent hover:bg-vexo-accent/10"
-            >
-              Abrir
-            </Link>
-          ) : (
-            <WhatsappEmbeddedSignupButton
-              appId={whatsappCloudConfig.appId!}
-              configId={whatsappCloudConfig.configId!}
-              graphApiVersion={whatsappCloudConfig.graphApiVersion}
-              connectAction={connectWhatsappCloudAction.bind(null, clinic.id)}
-              successHref={`${base}/whatsapp-oficial`}
-            />
-          )}
+          {/* Conexão manual (teste) — só admin, pra gravar o vídeo da Meta
+              com o número de teste, sem depender do Embedded Signup (ver
+              CLAUDE.md da tarefa / connectWhatsappCloudAccountManually). */}
+          {isAdmin && <WhatsappCloudManualConnectForm action={connectWhatsappCloudManualAction.bind(null, clinic.id)} />}
         </div>
       )}
     </div>

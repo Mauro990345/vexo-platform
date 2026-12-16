@@ -207,12 +207,14 @@ export type WabaPhoneNumber = {
   display_phone_number?: string;
   verified_name?: string;
   platform_type?: string;
+  quality_rating?: string;
+  status?: string;
 };
 
 export async function listWabaPhoneNumbers(wabaId: string, accessToken: string): Promise<WabaPhoneNumber[]> {
   const data = await graphRequest<{ data?: WabaPhoneNumber[] }>(`${wabaId}/phone_numbers`, {
     token: accessToken,
-    query: { fields: "id,display_phone_number,verified_name,platform_type" },
+    query: { fields: "id,display_phone_number,verified_name,platform_type,quality_rating,status" },
   });
   return data.data ?? [];
 }
@@ -220,7 +222,7 @@ export async function listWabaPhoneNumbers(wabaId: string, accessToken: string):
 export async function fetchPhoneNumberInfo(phoneNumberId: string, accessToken: string): Promise<WabaPhoneNumber> {
   return graphRequest<WabaPhoneNumber>(phoneNumberId, {
     token: accessToken,
-    query: { fields: "id,display_phone_number,verified_name,platform_type" },
+    query: { fields: "id,display_phone_number,verified_name,platform_type,quality_rating,status" },
   });
 }
 
@@ -413,6 +415,74 @@ export async function connectWhatsappCloudAccount(clinicId: string, input: Embed
       historySyncRequestedAt,
       setupError: setupErrors.length ? setupErrors.join("\n") : null,
     },
+  });
+}
+
+export type ManualConnectInput = { wabaId: string; phoneNumberId: string; accessToken: string };
+
+// Conexão manual (teste) — só pra admin gravar o vídeo de revisão da Meta
+// com o número de teste da Meta, sem passar pelo Embedded Signup (que a
+// Meta só libera depois da aprovação). Os 3 campos vêm digitados pelo
+// admin, não de uma janela da Meta. Nunca lança erro de chamada à Graph —
+// cada chamada tem seu próprio try/catch e o motivo vai pro setupError,
+// igual ao fluxo de cima; só lança se faltar algum dos 3 campos.
+export async function connectWhatsappCloudAccountManually(clinicId: string, input: ManualConnectInput) {
+  const wabaId = input.wabaId.trim();
+  const phoneNumberId = input.phoneNumberId.trim();
+  const accessToken = input.accessToken.trim();
+  if (!wabaId || !phoneNumberId || !accessToken) {
+    throw new Error("Preencha os 3 campos: ID da conta (WABA), ID do número e token de acesso.");
+  }
+
+  const setupErrors: string[] = [];
+
+  let phone: WabaPhoneNumber | null = null;
+  try {
+    phone = await fetchPhoneNumberInfo(phoneNumberId, accessToken);
+  } catch (err) {
+    setupErrors.push(`Dados do número: ${errorText(err)}`);
+  }
+
+  try {
+    const numbers = await listWabaPhoneNumbers(wabaId, accessToken);
+    if (!phone) phone = numbers.find((n) => n.id === phoneNumberId) ?? numbers[0] ?? null;
+  } catch (err) {
+    setupErrors.push(`Lista de números da conta: ${errorText(err)}`);
+  }
+
+  let webhookSubscribedAt: Date | null = null;
+  try {
+    await subscribeAppToWaba(wabaId, accessToken);
+    webhookSubscribedAt = new Date();
+  } catch (err) {
+    setupErrors.push(`Inscrição do webhook: ${errorText(err)}`);
+  }
+
+  // Mesmo número conectado antes em OUTRA conta — phoneNumberId é único; a
+  // conexão nova vence (mesma regra do fluxo de Embedded Signup).
+  await prisma.whatsappCloudAccount.deleteMany({ where: { phoneNumberId, NOT: { clinicId } } });
+
+  const data = {
+    wabaId,
+    phoneNumberId,
+    businessId: null,
+    displayPhoneNumber: phone?.display_phone_number ?? null,
+    verifiedName: phone?.verified_name ?? null,
+    qualityRating: phone?.quality_rating ?? null,
+    phoneStatus: phone?.status ?? null,
+    accessTokenEnc: encryptToken(accessToken),
+    tokenExpiresAt: null,
+    coexistence: false,
+    webhookSubscribedAt,
+    contactsSyncRequestedAt: null,
+    historySyncRequestedAt: null,
+    setupError: setupErrors.length ? setupErrors.join("\n") : null,
+    connectedAt: new Date(),
+  };
+  return prisma.whatsappCloudAccount.upsert({
+    where: { clinicId },
+    create: { clinicId, ...data },
+    update: data,
   });
 }
 
