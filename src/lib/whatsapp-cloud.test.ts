@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   buildCloudMessageBody,
   describeGraphError,
@@ -106,21 +106,43 @@ describe("parseWhatsappCloudWebhook", () => {
   });
 });
 
+// META_WHATSAPP_APP_SECRET é o secret CERTO pro WhatsApp (App Secret do app
+// principal) — META_APP_SECRET sozinha é o secret do app do Instagram, que
+// nunca bateu com META_APP_ID (causa real de "Error validating client
+// secret" em produção). Fallback pra META_APP_SECRET só durante a
+// transição (ver resolveWhatsappAppSecret, whatsapp-cloud.ts).
 describe("verifyWhatsappWebhookSignature", () => {
-  const original = process.env.META_APP_SECRET;
-  beforeEach(() => {
-    process.env.META_APP_SECRET = "segredo";
-  });
+  const originalWhatsappSecret = process.env.META_WHATSAPP_APP_SECRET;
+  const originalAppSecret = process.env.META_APP_SECRET;
   afterEach(() => {
-    process.env.META_APP_SECRET = original;
+    process.env.META_WHATSAPP_APP_SECRET = originalWhatsappSecret;
+    process.env.META_APP_SECRET = originalAppSecret;
   });
 
-  it("aceita assinatura correta e recusa errada/ausente", () => {
+  it("aceita assinatura correta e recusa errada/ausente, usando META_WHATSAPP_APP_SECRET", () => {
+    delete process.env.META_APP_SECRET;
+    process.env.META_WHATSAPP_APP_SECRET = "segredo-whatsapp";
     const body = '{"a":1}';
-    const sig = "sha256=" + crypto.createHmac("sha256", "segredo").update(body).digest("hex");
+    const sig = "sha256=" + crypto.createHmac("sha256", "segredo-whatsapp").update(body).digest("hex");
     expect(verifyWhatsappWebhookSignature(body, sig)).toBe(true);
     expect(verifyWhatsappWebhookSignature(body + " ", sig)).toBe(false);
     expect(verifyWhatsappWebhookSignature(body, null)).toBe(false);
+  });
+
+  it("sem META_WHATSAPP_APP_SECRET, cai pra META_APP_SECRET (fallback de transição)", () => {
+    delete process.env.META_WHATSAPP_APP_SECRET;
+    process.env.META_APP_SECRET = "segredo-antigo";
+    const body = '{"a":1}';
+    const sig = "sha256=" + crypto.createHmac("sha256", "segredo-antigo").update(body).digest("hex");
+    expect(verifyWhatsappWebhookSignature(body, sig)).toBe(true);
+  });
+
+  it("META_WHATSAPP_APP_SECRET tem prioridade sobre META_APP_SECRET quando as duas existem", () => {
+    process.env.META_WHATSAPP_APP_SECRET = "segredo-whatsapp";
+    process.env.META_APP_SECRET = "segredo-instagram";
+    const body = '{"a":1}';
+    const sigComAntiga = "sha256=" + crypto.createHmac("sha256", "segredo-instagram").update(body).digest("hex");
+    expect(verifyWhatsappWebhookSignature(body, sigComAntiga)).toBe(false);
   });
 });
 
@@ -157,9 +179,32 @@ describe("getWhatsappCloudPublicConfig", () => {
     const saved = { ...process.env };
     delete process.env.META_APP_ID;
     delete process.env.META_WHATSAPP_CONFIG_ID;
-    process.env.META_APP_SECRET = "s";
+    delete process.env.META_APP_SECRET;
+    process.env.META_WHATSAPP_APP_SECRET = "s";
     process.env.TOKEN_ENCRYPTION_KEY = "k";
     expect(getWhatsappCloudPublicConfig().missing).toEqual(["META_APP_ID", "META_WHATSAPP_CONFIG_ID"]);
+    process.env = saved;
+  });
+
+  it("sem META_WHATSAPP_APP_SECRET nem META_APP_SECRET (fallback), acusa META_WHATSAPP_APP_SECRET faltando", () => {
+    const saved = { ...process.env };
+    process.env.META_APP_ID = "app-id";
+    process.env.META_WHATSAPP_CONFIG_ID = "config-id";
+    delete process.env.META_WHATSAPP_APP_SECRET;
+    delete process.env.META_APP_SECRET;
+    process.env.TOKEN_ENCRYPTION_KEY = "k";
+    expect(getWhatsappCloudPublicConfig().missing).toEqual(["META_WHATSAPP_APP_SECRET"]);
+    process.env = saved;
+  });
+
+  it("com só META_APP_SECRET (sem a nova), NÃO acusa nada faltando — fallback de transição cobre", () => {
+    const saved = { ...process.env };
+    process.env.META_APP_ID = "app-id";
+    process.env.META_WHATSAPP_CONFIG_ID = "config-id";
+    delete process.env.META_WHATSAPP_APP_SECRET;
+    process.env.META_APP_SECRET = "s";
+    process.env.TOKEN_ENCRYPTION_KEY = "k";
+    expect(getWhatsappCloudPublicConfig().missing).toEqual([]);
     process.env = saved;
   });
 });
