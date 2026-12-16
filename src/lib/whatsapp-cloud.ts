@@ -14,7 +14,16 @@
 //   Developers). NÃO é o META_INSTAGRAM_APP_ID — o produto do Instagram tem
 //   um ID próprio, que o SDK do Facebook não aceita (ver comentário no topo
 //   de src/lib/instagram.ts).
-// - META_APP_SECRET: o mesmo App Secret geral já usado pelo Instagram.
+// - META_APP_SECRET: NÃO é o secret certo pra WhatsApp — causa real de um
+//   bug em produção ("Error validating client secret" na troca do code do
+//   Embedded Signup): essa variável guarda o App Secret de um app DIFERENTE
+//   (o do produto Instagram), que nunca bateu com META_APP_ID (app
+//   principal). Mantida só porque o Instagram (instagram.ts) continua
+//   usando ela do jeito de sempre — nunca mexer nela por causa do WhatsApp.
+// - META_WHATSAPP_APP_SECRET: o App Secret de verdade do app PRINCIPAL
+//   (META_APP_ID) — é esta que vale pra WhatsApp. Ver resolveWhatsappAppSecret,
+//   abaixo: cai pra META_APP_SECRET se esta não estiver configurada, só por
+//   compatibilidade durante a transição — a intenção é sempre usar esta.
 // - META_WHATSAPP_CONFIG_ID: ID da configuração "Login do Facebook para
 //   Empresas" do tipo Embedded Signup do WhatsApp (criada no painel).
 // - META_WEBHOOK_VERIFY_TOKEN: o mesmo token de verificação de webhook já
@@ -28,6 +37,15 @@ import { validateBrazilianPhone } from "@/lib/whatsapp";
 // Mesma versão já usada no resto da integração com a Meta (instagram.ts).
 export const WHATSAPP_GRAPH_API_VERSION = "v24.0";
 const GRAPH_BASE = `https://graph.facebook.com/${WHATSAPP_GRAPH_API_VERSION}`;
+
+// App Secret certo pra WhatsApp — ver comentário grande no topo do arquivo
+// pro motivo de META_APP_SECRET sozinha não servir (é o secret do app do
+// Instagram, nunca bateu com META_APP_ID). Fallback pra META_APP_SECRET só
+// durante a transição, caso META_WHATSAPP_APP_SECRET ainda não esteja
+// configurada em alguma service — a intenção final é sempre usar a nova.
+function resolveWhatsappAppSecret(): string | undefined {
+  return process.env.META_WHATSAPP_APP_SECRET?.trim() || process.env.META_APP_SECRET;
+}
 
 export type WhatsappCloudPublicConfig = {
   appId: string | null;
@@ -45,7 +63,7 @@ export function getWhatsappCloudPublicConfig(): WhatsappCloudPublicConfig {
   const missing: string[] = [];
   if (!appId) missing.push("META_APP_ID");
   if (!configId) missing.push("META_WHATSAPP_CONFIG_ID");
-  if (!process.env.META_APP_SECRET) missing.push("META_APP_SECRET");
+  if (!resolveWhatsappAppSecret()) missing.push("META_WHATSAPP_APP_SECRET");
   if (!process.env.TOKEN_ENCRYPTION_KEY) missing.push("TOKEN_ENCRYPTION_KEY");
   return { appId, configId, graphApiVersion: WHATSAPP_GRAPH_API_VERSION, missing };
 }
@@ -124,8 +142,8 @@ async function graphRequest<T>(
 // Fluxo pelo SDK JavaScript (janela popup) — sem redirect_uri.
 export async function exchangeEmbeddedSignupCode(code: string): Promise<{ accessToken: string; expiresAt: Date | null }> {
   const appId = process.env.META_APP_ID?.trim();
-  const appSecret = process.env.META_APP_SECRET;
-  if (!appId || !appSecret) throw new Error("META_APP_ID / META_APP_SECRET não configurados no servidor.");
+  const appSecret = resolveWhatsappAppSecret();
+  if (!appId || !appSecret) throw new Error("META_APP_ID / META_WHATSAPP_APP_SECRET não configurados no servidor.");
   const data = await graphRequest<{ access_token?: string; expires_in?: number }>("oauth/access_token", {
     query: { client_id: appId, client_secret: appSecret, code },
   });
@@ -144,7 +162,7 @@ export async function exchangeEmbeddedSignupCode(code: string): Promise<{ access
 // nos "granular_scopes" do próprio token.
 export async function findWabaIdsFromToken(accessToken: string): Promise<string[]> {
   const appId = process.env.META_APP_ID?.trim();
-  const appSecret = process.env.META_APP_SECRET;
+  const appSecret = resolveWhatsappAppSecret();
   if (!appId || !appSecret) return [];
   const data = await graphRequest<{
     data?: { granular_scopes?: { scope: string; target_ids?: string[] }[] };
@@ -406,10 +424,12 @@ export async function sendWhatsappCloudTestMessage(clinicId: string, rawTo: stri
 // Webhook
 // ---------------------------------------------------------------------------
 
-// Assinatura do webhook: HMAC-SHA256 do corpo cru com o App Secret geral,
-// no header X-Hub-Signature-256 (mesmo esquema do Instagram).
+// Assinatura do webhook: HMAC-SHA256 do corpo cru com o App Secret do app
+// PRINCIPAL (META_WHATSAPP_APP_SECRET — ver resolveWhatsappAppSecret, acima),
+// no header X-Hub-Signature-256 (mesmo esquema do Instagram, que usa o
+// secret do app do Instagram em vez deste).
 export function verifyWhatsappWebhookSignature(rawBody: string, signatureHeader: string | null): boolean {
-  const appSecret = process.env.META_APP_SECRET;
+  const appSecret = resolveWhatsappAppSecret();
   if (!appSecret || !signatureHeader) return false;
   const expected = "sha256=" + crypto.createHmac("sha256", appSecret).update(rawBody).digest("hex");
   const a = Buffer.from(expected);
