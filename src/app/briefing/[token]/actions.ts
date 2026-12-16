@@ -3,6 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import type { BriefingRevenueRange, BriefingVexoGoal } from "@prisma/client";
+import {
+  buildClinicUpdatesFromBriefing,
+  getBriefingCopy,
+  parseBriefingAddress,
+  parseBriefingWhatsapp,
+  type BriefingAddressInput,
+} from "@/lib/briefing";
 
 // Página pública (/briefing/[token]) — SEM requireInternalSession, de
 // propósito: quem preenche é o cliente final, sem login nenhum (mesmo
@@ -23,6 +30,8 @@ export type BriefingFormInput = {
   vexoGoal: BriefingVexoGoal;
   vexoGoalOther: string;
   averageTicket: string;
+  address: BriefingAddressInput;
+  whatsapp: string;
 };
 
 // Upsert por clinicId (não por token/BriefingLink) — reenvio do mesmo
@@ -34,7 +43,10 @@ export async function submitBriefing(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const link = await prisma.briefingLink.findUnique({
     where: { token },
-    select: { clinicId: true, clinic: { select: { active: true } } },
+    select: {
+      clinicId: true,
+      clinic: { select: { active: true, accountType: true, address: true, ownerWhatsappNumber: true } },
+    },
   });
   if (!link || !link.clinic.active) {
     return { ok: false, error: "Este link não é mais válido. Peça um link novo." };
@@ -50,6 +62,16 @@ export async function submitBriefing(
   if (input.vexoGoal === "OTHER" && !input.vexoGoalOther.trim()) {
     return { ok: false, error: "Descreva qual é o objetivo principal com a VEXO." };
   }
+  // Objetivo precisa ser um dos da versão desta conta (Clínica ou Loja).
+  const accountType = link.clinic.accountType;
+  if (!getBriefingCopy(accountType).goals.some((g) => g.value === input.vexoGoal)) {
+    return { ok: false, error: "Escolha o objetivo principal com a VEXO." };
+  }
+  const addressResult = parseBriefingAddress(input.address, accountType === "CLINIC");
+  if (!addressResult.ok) return { ok: false, error: addressResult.error };
+  const whatsappResult = parseBriefingWhatsapp(input.whatsapp);
+  if (!whatsappResult.ok) return { ok: false, error: whatsappResult.error };
+  const address = addressResult.address;
 
   const data = {
     flagshipService,
@@ -64,13 +86,35 @@ export async function submitBriefing(
     vexoGoal: input.vexoGoal,
     vexoGoalOther: input.vexoGoal === "OTHER" ? input.vexoGoalOther.trim() || null : null,
     averageTicket,
+    addressZip: address?.zip ?? null,
+    addressStreet: address?.street ?? null,
+    addressNumber: address?.number ?? null,
+    addressComplement: address?.complement ?? null,
+    addressDistrict: address?.district ?? null,
+    addressCity: address?.city ?? null,
+    addressState: address?.state ?? null,
+    contactWhatsapp: whatsappResult.display,
   };
 
-  await prisma.briefing.upsert({
-    where: { clinicId: link.clinicId },
-    create: { clinicId: link.clinicId, ...data },
-    update: data,
+  // Endereço (cartão de Maps/Waze) e, na Loja, o WhatsApp de transferência
+  // vão também para a conta — só nos campos ainda vazios.
+  const clinicUpdates = buildClinicUpdatesFromBriefing({
+    accountType,
+    clinic: { address: link.clinic.address, ownerWhatsappNumber: link.clinic.ownerWhatsappNumber },
+    address,
+    whatsappDisplay: whatsappResult.display,
   });
+
+  await prisma.$transaction([
+    prisma.briefing.upsert({
+      where: { clinicId: link.clinicId },
+      create: { clinicId: link.clinicId, ...data },
+      update: data,
+    }),
+    ...(Object.keys(clinicUpdates).length > 0
+      ? [prisma.clinic.update({ where: { id: link.clinicId }, data: clinicUpdates })]
+      : []),
+  ]);
 
   revalidatePath(`/crm/clinicas/${link.clinicId}/briefing`);
   return { ok: true };

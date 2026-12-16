@@ -1,18 +1,19 @@
 import type { ReactNode } from "react";
 import { prisma } from "@/lib/prisma";
 import { BriefingForm } from "@/components/BriefingForm";
+import { getBriefingCopy } from "@/lib/briefing";
 
 export const dynamic = "force-dynamic";
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
+    <main className="flex min-h-screen items-center justify-center px-3 py-6 sm:px-4 sm:py-10">
       <div className="w-full max-w-2xl">
-        <div className="mb-8 text-center">
+        <div className="mb-5 text-center sm:mb-8">
           <div className="mx-auto mb-3 h-10 w-10 rounded-xl bg-vexo-accent" />
           <h1 className="text-2xl font-semibold tracking-tight">VEXO</h1>
         </div>
-        <div className="rounded-2xl border border-vexo-border bg-vexo-surface p-6 shadow-xl">{children}</div>
+        <div className="rounded-2xl border border-vexo-border bg-vexo-surface p-4 shadow-xl sm:p-6">{children}</div>
       </div>
     </main>
   );
@@ -34,7 +35,7 @@ export default async function BriefingPage({ params }: { params: { token: string
       clinicId: true,
       clientDisplayName: true,
       clinicDisplayName: true,
-      clinic: { select: { active: true } },
+      clinic: { select: { active: true, accountType: true } },
     },
   });
 
@@ -67,8 +68,19 @@ export default async function BriefingPage({ params }: { params: { token: string
         vexoGoal: existingRow.vexoGoal,
         vexoGoalOther: existingRow.vexoGoalOther ?? "",
         averageTicket: existingRow.averageTicket,
+        address: {
+          zip: existingRow.addressZip ?? "",
+          street: existingRow.addressStreet ?? "",
+          number: existingRow.addressNumber ?? "",
+          complement: existingRow.addressComplement ?? "",
+          district: existingRow.addressDistrict ?? "",
+          city: existingRow.addressCity ?? "",
+          state: existingRow.addressState ?? "",
+        },
+        whatsapp: existingRow.contactWhatsapp ?? "",
       }
     : null;
+  const accountType = link.clinic.accountType;
 
   return (
     <Shell>
@@ -77,13 +89,10 @@ export default async function BriefingPage({ params }: { params: { token: string
           Olá, <span className="text-vexo-fg">{link.clientDisplayName}</span>
         </p>
         <h2 className="mt-1 text-base font-semibold">Briefing de onboarding — {link.clinicDisplayName}</h2>
-        <p className="mt-2 text-sm text-vexo-muted">
-          Estas informações nos ajudam a configurar o atendimento da sua clínica com precisão. Leva
-          cerca de 2 minutos.
-        </p>
+        <p className="mt-2 text-sm text-vexo-muted">{getBriefingCopy(accountType).intro}</p>
       </div>
 
-      <BriefingForm token={params.token} initial={existing} />
+      <BriefingForm token={params.token} accountType={accountType} initial={existing} />
     </Shell>
   );
 }

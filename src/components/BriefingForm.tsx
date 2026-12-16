@@ -1,8 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import type { BriefingRevenueRange, BriefingVexoGoal } from "@prisma/client";
+import type { AccountType, BriefingRevenueRange, BriefingVexoGoal } from "@prisma/client";
 import { submitBriefing, type BriefingFormInput } from "@/app/briefing/[token]/actions";
+import {
+  BRAZIL_STATES,
+  formatPhoneInput,
+  formatZip,
+  getBriefingCopy,
+  lookupZip,
+  onlyDigits,
+  type BriefingAddressInput,
+} from "@/lib/briefing";
 
 type InitialBriefing = {
   flagshipService: string;
@@ -17,20 +26,25 @@ type InitialBriefing = {
   vexoGoal: BriefingVexoGoal;
   vexoGoalOther: string;
   averageTicket: string;
+  address: BriefingAddressInput;
+  whatsapp: string;
 } | null;
+
+const EMPTY_ADDRESS: BriefingAddressInput = {
+  zip: "",
+  street: "",
+  number: "",
+  complement: "",
+  district: "",
+  city: "",
+  state: "",
+};
 
 const REVENUE_RANGE_OPTIONS: { value: BriefingRevenueRange; label: string }[] = [
   { value: "UNDER_20K", label: "Até R$ 20 mil" },
   { value: "FROM_20K_TO_50K", label: "R$ 20 mil – R$ 50 mil" },
   { value: "FROM_50K_TO_100K", label: "R$ 50 mil – R$ 100 mil" },
   { value: "OVER_100K", label: "Acima de R$ 100 mil" },
-];
-
-const VEXO_GOAL_OPTIONS: { value: BriefingVexoGoal; label: string }[] = [
-  { value: "SCHEDULE_MORE_EVALUATIONS", label: "Agendar mais avaliações" },
-  { value: "REDUCE_NO_SHOW", label: "Reduzir falta em consulta" },
-  { value: "STOP_DEPENDING_ON_PAID_ADS", label: "Parar de depender de anúncio pago" },
-  { value: "OTHER", label: "Outro" },
 ];
 
 // Formulário de briefing de onboarding — sem login, chamado direto da
@@ -44,7 +58,17 @@ const VEXO_GOAL_OPTIONS: { value: BriefingVexoGoal; label: string }[] = [
 // `initial` vem preenchido quando a clínica já respondeu antes (reabriu o
 // mesmo link) — reenviar SOBRESCREVE a resposta anterior, sem histórico
 // (ver comentário no schema, model Briefing).
-export function BriefingForm({ token, initial }: { token: string; initial: InitialBriefing }) {
+export function BriefingForm({
+  token,
+  accountType,
+  initial,
+}: {
+  token: string;
+  accountType: AccountType;
+  initial: InitialBriefing;
+}) {
+  const copy = getBriefingCopy(accountType);
+  const addressRequired = accountType !== "STORE";
   const [flagshipService, setFlagshipService] = useState(initial?.flagshipService ?? "");
   const [currentlyAdvertises, setCurrentlyAdvertises] = useState<boolean | null>(
     initial?.currentlyAdvertises ?? null
@@ -59,6 +83,38 @@ export function BriefingForm({ token, initial }: { token: string; initial: Initi
   const [vexoGoal, setVexoGoal] = useState<BriefingVexoGoal | null>(initial?.vexoGoal ?? null);
   const [vexoGoalOther, setVexoGoalOther] = useState(initial?.vexoGoalOther ?? "");
   const [averageTicket, setAverageTicket] = useState(initial?.averageTicket ?? "");
+  const [address, setAddress] = useState<BriefingAddressInput>(initial?.address ?? EMPTY_ADDRESS);
+  const [whatsapp, setWhatsapp] = useState(formatPhoneInput(initial?.whatsapp ?? ""));
+  const [zipStatus, setZipStatus] = useState<"idle" | "loading" | "notFound">("idle");
+
+  function setAddressField(field: keyof BriefingAddressInput, value: string) {
+    setAddress((prev) => ({ ...prev, [field]: value }));
+  }
+
+  // CEP completo: busca no ViaCEP e preenche só o que veio; tudo continua
+  // editável e, se a busca falhar, o cliente preenche à mão.
+  async function handleZipChange(raw: string) {
+    const zip = formatZip(raw);
+    setAddressField("zip", zip);
+    if (onlyDigits(zip).length !== 8) {
+      setZipStatus("idle");
+      return;
+    }
+    setZipStatus("loading");
+    const found = await lookupZip(zip);
+    if (!found) {
+      setZipStatus("notFound");
+      return;
+    }
+    setZipStatus("idle");
+    setAddress((prev) => ({
+      ...prev,
+      street: found.street || prev.street,
+      district: found.district || prev.district,
+      city: found.city || prev.city,
+      state: found.state || prev.state,
+    }));
+  }
 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,6 +143,8 @@ export function BriefingForm({ token, initial }: { token: string; initial: Initi
         vexoGoal,
         vexoGoalOther,
         averageTicket,
+        address,
+        whatsapp,
       };
       const result = await submitBriefing(token, input);
       if (!result.ok) {
@@ -113,7 +171,7 @@ export function BriefingForm({ token, initial }: { token: string; initial: Initi
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5 text-left">
-      <Field label="Qual o principal procedimento/serviço oferecido pela clínica?">
+      <Field label={copy.flagship}>
         <input
           type="text"
           value={flagshipService}
@@ -123,7 +181,7 @@ export function BriefingForm({ token, initial }: { token: string; initial: Initi
         />
       </Field>
 
-      <Field label="Qual o ticket médio dos procedimentos?">
+      <Field label={copy.averageTicket}>
         <input
           type="text"
           value={averageTicket}
@@ -147,7 +205,7 @@ export function BriefingForm({ token, initial }: { token: string; initial: Initi
         )}
       </Field>
 
-      <Field label="Qual a faixa de faturamento atual da clínica/empresa?">
+      <Field label={copy.revenue}>
         <div className="space-y-1.5">
           {REVENUE_RANGE_OPTIONS.map((opt) => (
             <RadioOption
@@ -171,7 +229,7 @@ export function BriefingForm({ token, initial }: { token: string; initial: Initi
         />
       </Field>
 
-      <Field label="Você tem secretária?">
+      <Field label={copy.hasSecretary}>
         <YesNo value={hasSecretary} onChange={setHasSecretary} name="hasSecretary" />
       </Field>
 
@@ -206,7 +264,7 @@ export function BriefingForm({ token, initial }: { token: string; initial: Initi
 
       <Field label="Qual o objetivo principal com a VEXO?">
         <div className="space-y-1.5">
-          {VEXO_GOAL_OPTIONS.map((opt) => (
+          {copy.goals.map((opt) => (
             <RadioOption
               key={opt.value}
               name="vexoGoal"
@@ -225,6 +283,108 @@ export function BriefingForm({ token, initial }: { token: string; initial: Initi
             className={`${inputClass} mt-2`}
           />
         )}
+      </Field>
+
+      <fieldset className="space-y-2">
+        <legend className="mb-1.5 text-sm font-medium text-vexo-fg">{copy.addressTitle}</legend>
+        <div className="grid grid-cols-3 gap-2">
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="postal-code"
+            value={address.zip}
+            onChange={(e) => handleZipChange(e.target.value)}
+            placeholder="CEP"
+            aria-label="CEP"
+            required={addressRequired}
+            className={`${inputClass} col-span-2 sm:col-span-1`}
+          />
+          <p className="col-span-1 self-center text-xs text-vexo-muted sm:col-span-2">
+            {zipStatus === "loading"
+              ? "Buscando..."
+              : zipStatus === "notFound"
+                ? "CEP não encontrado — preencha à mão."
+                : ""}
+          </p>
+        </div>
+        <input
+          type="text"
+          autoComplete="address-line1"
+          value={address.street}
+          onChange={(e) => setAddressField("street", e.target.value)}
+          placeholder="Rua"
+          aria-label="Rua"
+          required={addressRequired}
+          className={inputClass}
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            type="text"
+            value={address.number}
+            onChange={(e) => setAddressField("number", e.target.value)}
+            placeholder="Número"
+            aria-label="Número"
+            required={addressRequired}
+            className={inputClass}
+          />
+          <input
+            type="text"
+            autoComplete="address-line2"
+            value={address.complement}
+            onChange={(e) => setAddressField("complement", e.target.value)}
+            placeholder="Complemento (opcional)"
+            aria-label="Complemento"
+            className={inputClass}
+          />
+        </div>
+        <input
+          type="text"
+          value={address.district}
+          onChange={(e) => setAddressField("district", e.target.value)}
+          placeholder="Bairro"
+          aria-label="Bairro"
+          required={addressRequired}
+          className={inputClass}
+        />
+        <div className="grid grid-cols-[1fr_5.5rem] gap-2">
+          <input
+            type="text"
+            autoComplete="address-level2"
+            value={address.city}
+            onChange={(e) => setAddressField("city", e.target.value)}
+            placeholder="Cidade"
+            aria-label="Cidade"
+            required={addressRequired}
+            className={inputClass}
+          />
+          <select
+            value={address.state}
+            onChange={(e) => setAddressField("state", e.target.value)}
+            aria-label="Estado (UF)"
+            required={addressRequired}
+            className={inputClass}
+          >
+            <option value="">UF</option>
+            {BRAZIL_STATES.map((uf) => (
+              <option key={uf} value={uf}>
+                {uf}
+              </option>
+            ))}
+          </select>
+        </div>
+      </fieldset>
+
+      <Field label={copy.whatsapp}>
+        <input
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel-national"
+          value={whatsapp}
+          onChange={(e) => setWhatsapp(formatPhoneInput(e.target.value))}
+          placeholder="(11) 99999-9999"
+          required
+          className={inputClass}
+        />
       </Field>
 
       {error && (
