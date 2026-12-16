@@ -1,7 +1,21 @@
 import crypto from "crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const whatsappCloudAccountUpsertMock = vi.fn();
+const whatsappCloudAccountDeleteManyMock = vi.fn();
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    whatsappCloudAccount: {
+      upsert: (...args: unknown[]) => whatsappCloudAccountUpsertMock(...args),
+      deleteMany: (...args: unknown[]) => whatsappCloudAccountDeleteManyMock(...args),
+    },
+  },
+}));
+vi.mock("@/lib/crypto", () => ({ encryptToken: (v: string) => `enc:${v}`, decryptToken: (v: string) => v.replace(/^enc:/, "") }));
+
 import {
   buildCloudMessageBody,
+  connectWhatsappCloudAccountManually,
   describeGraphError,
   exchangeEmbeddedSignupCode,
   getWhatsappCloudPublicConfig,
@@ -271,5 +285,82 @@ describe("exchangeEmbeddedSignupCode — diagnóstico de tamanho do code (nunca 
     expect(logs.some((line) => line.includes("enviado à Meta") && line.includes("tamanho: 430"))).toBe(true);
     expect(logs.every((line) => !line.includes(code))).toBe(true);
     consoleLogSpy.mockRestore();
+  });
+});
+
+// Conexão manual (teste) — número de teste da Meta digitado à mão pelo
+// admin, sem passar pelo Embedded Signup. Cada chamada à Graph (dados do
+// número, lista de números, inscrição do webhook) tem seu próprio
+// try/catch: uma falhar não derruba as outras nem a conexão em si.
+describe("connectWhatsappCloudAccountManually", () => {
+  beforeEach(() => {
+    whatsappCloudAccountUpsertMock.mockReset().mockImplementation(({ create }: { create: Record<string, unknown> }) => create);
+    whatsappCloudAccountDeleteManyMock.mockReset().mockResolvedValue({ count: 0 });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("exige os 3 campos preenchidos", async () => {
+    await expect(connectWhatsappCloudAccountManually("clinic-1", { wabaId: "", phoneNumberId: "x", accessToken: "y" })).rejects.toThrow(
+      /3 campos/
+    );
+  });
+
+  it("guarda número/qualidade/status quando as 3 chamadas à Meta funcionam, e nunca loga o token", async () => {
+    const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: URL) => {
+        const href = url.toString();
+        if (href.includes("/subscribed_apps")) return new Response("{}", { status: 200 });
+        if (href.includes("/phone_numbers")) {
+          return new Response(JSON.stringify({ data: [{ id: "555", quality_rating: "GREEN", status: "CONNECTED" }] }), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({ id: "555", display_phone_number: "+1 555 644 0720", verified_name: "Teste", quality_rating: "GREEN", status: "CONNECTED" }),
+          { status: 200 }
+        );
+      })
+    );
+
+    const account = await connectWhatsappCloudAccountManually("clinic-1", {
+      wabaId: "waba-1",
+      phoneNumberId: "555",
+      accessToken: "secret-token-123",
+    });
+
+    expect(account).toMatchObject({
+      wabaId: "waba-1",
+      phoneNumberId: "555",
+      displayPhoneNumber: "+1 555 644 0720",
+      qualityRating: "GREEN",
+      phoneStatus: "CONNECTED",
+      setupError: null,
+      accessTokenEnc: "enc:secret-token-123",
+    });
+    const logs = consoleLogSpy.mock.calls.flat().join(" ");
+    expect(logs).not.toContain("secret-token-123");
+    consoleLogSpy.mockRestore();
+  });
+
+  it("uma chamada falhando não derruba as outras — motivo registrado no setupError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: URL) => {
+        const href = url.toString();
+        if (href.includes("/subscribed_apps")) return new Response(JSON.stringify({ error: { message: "token inválido" } }), { status: 401 });
+        if (href.includes("/phone_numbers")) return new Response(JSON.stringify({ data: [{ id: "555", status: "CONNECTED" }] }), { status: 200 });
+        return new Response(JSON.stringify({ error: { message: "sem permissão" } }), { status: 403 });
+      })
+    );
+
+    const account = await connectWhatsappCloudAccountManually("clinic-1", {
+      wabaId: "waba-1",
+      phoneNumberId: "555",
+      accessToken: "secret-token-123",
+    });
+
+    expect(account.phoneStatus).toBe("CONNECTED"); // veio do fallback (lista de números)
+    expect(account.setupError).toMatch(/Dados do número/);
+    expect(account.setupError).toMatch(/Inscrição do webhook/);
   });
 });

@@ -18,6 +18,7 @@ import { disconnectGoogleCalendar } from "@/lib/google-calendar";
 import { disconnectInstagram } from "@/lib/instagram";
 import {
   connectWhatsappCloudAccount,
+  connectWhatsappCloudAccountManually,
   disconnectWhatsappCloudAccount,
   sendWhatsappCloudTestMessage,
   WhatsappCloudApiError,
@@ -1206,6 +1207,34 @@ export async function connectWhatsappCloudAction(
       err,
       err instanceof WhatsappCloudApiError ? `\nResposta completa da Meta: ${err.rawBody}` : ""
     );
+    return { ok: false, error: whatsappCloudErrorText(err) };
+  }
+}
+
+// "Conexão manual (teste)" — só admin, pra gravar o vídeo de revisão da
+// Meta com o número de teste (ver connectWhatsappCloudAccountManually).
+export async function connectWhatsappCloudManualAction(
+  clinicId: string,
+  _prev: WhatsappCloudActionResult | null,
+  formData: FormData
+): Promise<WhatsappCloudActionResult> {
+  const session = await requireInternalSession();
+  if (session.user.role !== "INTERNAL_ADMIN") {
+    return { ok: false, error: "Só administradores podem usar a conexão manual de teste." };
+  }
+  try {
+    const account = await connectWhatsappCloudAccountManually(clinicId, {
+      wabaId: String(formData.get("wabaId") ?? ""),
+      phoneNumberId: String(formData.get("phoneNumberId") ?? ""),
+      accessToken: String(formData.get("accessToken") ?? ""),
+    });
+    revalidateWhatsappCloudPaths(clinicId);
+    const summary = `Conectado: ${account.displayPhoneNumber ?? account.phoneNumberId}${
+      account.qualityRating ? ` · qualidade ${account.qualityRating}` : ""
+    }`;
+    return { ok: true, message: account.setupError ? `${summary} (com avisos — veja o status abaixo)` : summary };
+  } catch (err) {
+    console.error("[vexo:whatsapp-cloud] Falha na conexão manual (teste):", err);
     return { ok: false, error: whatsappCloudErrorText(err) };
   }
 }

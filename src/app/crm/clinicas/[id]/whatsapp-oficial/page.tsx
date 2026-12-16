@@ -139,6 +139,8 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
             )}
             <p className="font-mono text-caption text-vexo-muted">
               WABA {account.wabaId} · número {account.phoneNumberId}
+              {account.phoneStatus ? ` · status ${account.phoneStatus}` : ""}
+              {account.qualityRating ? ` · qualidade ${account.qualityRating}` : ""}
             </p>
           </div>
         )}

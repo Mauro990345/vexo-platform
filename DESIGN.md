@@ -1492,6 +1492,28 @@ que a tela Configurações sobrescreve. Nunca "M8 Growth" nessas páginas.
   com `divide-y`, texto `text-card`, "Recebida" em `vexo-accent`). Atualiza sozinha a cada 5s
   (`AutoRefresh`) pra mensagem recebida pelo webhook aparecer sem recarregar.
 
+### Conexões — WhatsApp oficial, "Modo teste" (conexão manual, só admin)
+
+- **Pra gravar o vídeo de revisão da Meta** com o número de teste da Meta, sem depender do
+  Embedded Signup (que a Meta só libera depois da aprovação). Entra DENTRO da mesma barra do
+  WhatsApp oficial (não é um bloco novo), como uma segunda linha abaixo do título/status/botão —
+  um `<details>` isolado (mesmo padrão de Automações) com `<summary>` texto puro "Modo teste" em
+  `text-caption text-vexo-muted` (sem ícone, sem borda, sem fundo — o mais discreto possível,
+  only visível pra quem é `INTERNAL_ADMIN`, nem Equipe/Staff vê). Abrindo, mostra 3 campos
+  (WABA ID, Phone Number ID, Token — este em `type="password"`) num cartão pequeno
+  `rounded-control border border-vexo-border bg-vexo-bg p-1.5` e um botão "Conectar" no mesmo
+  padrão outline dos outros botões da barra.
+- **Resultado da conexão** (dados do número, qualidade, inscrição do webhook) aparece na mesma
+  linha do formulário, nunca o token (nunca fica na tela depois de digitado, nem no banco em
+  texto puro — criptografado como o token do Embedded Signup). Conectado com ou sem avisos, a
+  tela `/whatsapp-oficial` passa a mostrar normalmente (mesmo bloco de status de sempre, sem
+  nada especial pra conexão manual) — `status`/`qualidade` do número aparecem ali, na linha
+  monoespaçada que já tinha WABA/número.
+- **Fácil de remover depois**: um componente próprio (`WhatsappCloudManualConnectForm`), uma
+  action própria (`connectWhatsappCloudManualAction`) e duas colunas a mais na tabela
+  (`qualityRating`, `phoneStatus`) — nada reaproveitado do fluxo do botão "Conectar WhatsApp
+  oficial", que continua intocado.
+
 ### Conexões — rodada 2 (botão no canto direito, acabamento do Painel, WhatsApp no mesmo padrão)
 
 - **Botão no canto direito, na MESMA linha do indicador de status** (indicador à esquerda, botão
