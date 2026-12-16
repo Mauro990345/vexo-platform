@@ -172,6 +172,36 @@ describe("envio", () => {
     expect(err.message).toBe("(#131030) Recipient not in allowed list — x (código 131030)");
     expect(err.metaCode).toBe(131030);
   });
+
+  // fbtrace_id é o identificador que o Suporte da Meta pede pra investigar
+  // um erro específico (ex.: subcódigo 36008 do Embedded Signup, sem causa
+  // documentada) — precisa estar visível na mensagem (a mesma já mostrada
+  // na tela) e acessível por fora dela (rawBody), sem precisar reproduzir
+  // o erro de novo só pra conseguir citar isso num chamado.
+  it("inclui fbtrace_id na mensagem e guarda o corpo cru da resposta (rawBody)", () => {
+    const body = JSON.stringify({
+      error: {
+        message: "Error validating verification code.",
+        error_user_msg: "Please make sure your redirect_uri is identical to the one you used in the OAuth dialog request.",
+        code: 100,
+        error_subcode: 36008,
+        fbtrace_id: "AifJC3uPuExlPk6sv6s5cqB",
+      },
+    });
+    const err = describeGraphError(400, body);
+    expect(err.message).toContain("fbtrace_id AifJC3uPuExlPk6sv6s5cqB");
+    expect(err.message).toContain("código 100");
+    expect(err.message).toContain("subcódigo 36008");
+    expect(err.metaSubcode).toBe(36008);
+    expect(err.fbtraceId).toBe("AifJC3uPuExlPk6sv6s5cqB");
+    expect(err.rawBody).toBe(body);
+  });
+
+  it("corpo que não é JSON: rawBody guarda o texto cru mesmo assim", () => {
+    const err = describeGraphError(500, "upstream connect error");
+    expect(err.rawBody).toBe("upstream connect error");
+    expect(err.fbtraceId).toBeNull();
+  });
 });
 
 describe("getWhatsappCloudPublicConfig", () => {

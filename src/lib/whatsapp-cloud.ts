@@ -73,7 +73,18 @@ export class WhatsappCloudApiError extends Error {
     message: string,
     readonly httpStatus: number,
     readonly metaCode: number | null,
-    readonly metaSubcode: number | null
+    readonly metaSubcode: number | null,
+    // fbtrace_id: identificador que o Suporte da Meta pede pra investigar um
+    // caso específico (ex.: subcódigo 36008 do Embedded Signup, sem causa
+    // documentada e com relatos abertos no fórum da própria Meta) — exposto
+    // na mensagem (visível na tela) e no log, nunca descartado como antes.
+    readonly fbtraceId: string | null = null,
+    // Corpo cru da resposta de erro da Graph API — nunca contém secret
+    // nenhum (é só {error: {message, code, error_subcode, fbtrace_id,
+    // ...}}), só o que a própria Meta decidiu devolver no erro. Logado
+    // inteiro por quem chama, pra nunca perder detalhe que `message` acima
+    // não cobriu.
+    readonly rawBody: string = ""
   ) {
     super(message);
     this.name = "WhatsappCloudApiError";
@@ -81,9 +92,11 @@ export class WhatsappCloudApiError extends Error {
 }
 
 // Formato de erro padrão da Graph API: { error: { message, code,
-// error_subcode, error_user_msg, error_data: { details } } }. Monta uma
-// frase com tudo que ajuda a entender a causa (a Meta coloca o motivo real
-// às vezes em error_user_msg, às vezes em error_data.details).
+// error_subcode, error_user_msg, error_data: { details }, fbtrace_id } }.
+// Monta uma frase com tudo que ajuda a entender a causa (a Meta coloca o
+// motivo real às vezes em error_user_msg, às vezes em error_data.details) —
+// sempre com fbtrace_id junto quando vier, pra citar num chamado de suporte
+// da Meta sem precisar caçar no log do Railway.
 export function describeGraphError(httpStatus: number, bodyText: string): WhatsappCloudApiError {
   try {
     const parsed = JSON.parse(bodyText) as {
@@ -94,6 +107,7 @@ export function describeGraphError(httpStatus: number, bodyText: string): Whatsa
         error_user_msg?: string;
         error_user_title?: string;
         error_data?: { details?: string };
+        fbtrace_id?: string;
       };
     };
     const e = parsed.error;
@@ -102,20 +116,26 @@ export function describeGraphError(httpStatus: number, bodyText: string): Whatsa
         (p): p is string => Boolean(p && p.trim())
       );
       const unique = parts.filter((p, i) => parts.indexOf(p) === i);
-      const codeLabel = [e.code != null ? `código ${e.code}` : null, e.error_subcode != null ? `subcódigo ${e.error_subcode}` : null]
+      const codeLabel = [
+        e.code != null ? `código ${e.code}` : null,
+        e.error_subcode != null ? `subcódigo ${e.error_subcode}` : null,
+        e.fbtrace_id ? `fbtrace_id ${e.fbtrace_id}` : null,
+      ]
         .filter(Boolean)
         .join(", ");
       return new WhatsappCloudApiError(
         `${unique.join(" — ") || "Erro sem descrição da Meta"}${codeLabel ? ` (${codeLabel})` : ""}`,
         httpStatus,
         e.code ?? null,
-        e.error_subcode ?? null
+        e.error_subcode ?? null,
+        e.fbtrace_id ?? null,
+        bodyText
       );
     }
   } catch {
     // corpo não é JSON — cai no texto cru abaixo
   }
-  return new WhatsappCloudApiError(`HTTP ${httpStatus}: ${bodyText.slice(0, 500)}`, httpStatus, null, null);
+  return new WhatsappCloudApiError(`HTTP ${httpStatus}: ${bodyText.slice(0, 500)}`, httpStatus, null, null, null, bodyText);
 }
 
 async function graphRequest<T>(
