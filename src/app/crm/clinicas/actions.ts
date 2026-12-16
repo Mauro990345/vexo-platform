@@ -20,6 +20,7 @@ import {
   connectWhatsappCloudAccount,
   disconnectWhatsappCloudAccount,
   sendWhatsappCloudTestMessage,
+  WhatsappCloudApiError,
   type EmbeddedSignupResult,
 } from "@/lib/whatsapp-cloud";
 import { saveUploadedAttachment, deleteUploadedAttachment, saveUploadedAudioAttachment } from "@/lib/uploads";
@@ -1195,7 +1196,16 @@ export async function connectWhatsappCloudAction(
     revalidateWhatsappCloudPaths(clinicId);
     return { ok: true };
   } catch (err) {
-    console.error("[vexo:whatsapp-cloud] Falha ao conectar:", err);
+    // Resposta completa da Meta (sem secret nenhum — o erro da Graph API
+    // nunca inclui isso, só message/code/error_subcode/fbtrace_id) junto do
+    // log, pra nunca precisar reproduzir o erro de novo só pra ver o corpo
+    // cru (ex.: código 100/subcódigo 36008 do Embedded Signup, sem causa
+    // documentada — fbtrace_id é o que o Suporte da Meta pede nesse caso).
+    console.error(
+      "[vexo:whatsapp-cloud] Falha ao conectar:",
+      err,
+      err instanceof WhatsappCloudApiError ? `\nResposta completa da Meta: ${err.rawBody}` : ""
+    );
     return { ok: false, error: whatsappCloudErrorText(err) };
   }
 }
