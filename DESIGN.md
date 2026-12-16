@@ -1491,6 +1491,25 @@ que a tela Configurações sobrescreve. Nunca "M8 Growth" nessas páginas.
   com `px-control-x`/`py-control-y`, botão primário preenchido) e "Mensagens recentes" (lista
   com `divide-y`, texto `text-card`, "Recebida" em `vexo-accent`). Atualiza sozinha a cada 5s
   (`AutoRefresh`) pra mensagem recebida pelo webhook aparecer sem recarregar.
+- **Versão compacta (pedido explícito — grava tela dividida pro vídeo de revisão da Meta, a
+  tela precisa caber em 680x600, zoom 100%, sem rolar)**: todo texto visível passou de
+  `text-card`/`text-caption` (11/10px) pra `text-meta` (13px, piso de legibilidade pedido) e o
+  container ganhou `leading-snug`; paddings dos 3 blocos foram de `p-block` (14px) pra
+  `px-block py-1.5`, e os espaços entre eles de `space-y-3` pra `space-y-1`. Bloco de status:
+  só 2 linhas — "Conectado" + número + nome + Desconectar numa linha, "Webhook inscrito" +
+  status + qualidade na outra; WABA ID, Phone Number ID, data de conexão e sincronização (só
+  Coexistência) saíram da tela e foram pro atributo `title` (tooltip nativo) do link discreto
+  "detalhes", pra não gastar altura com fonte mono. `setupError` veio pra uma linha só
+  (`truncate` + `title` com o texto inteiro). Descrição do cabeçalho removida (só "← Conexões" +
+  título). Formulário de teste: número, tipo e "Enviar" na MESMA linha (`flex`, sem `<label>`
+  visível — `aria-label` no lugar), textarea/campos do modelo embaixo, texto de ajuda das 24h
+  (ou do modelo) numa linha só embaixo, reaproveitada pra mostrar o resultado do envio depois.
+  "Mensagens recentes" mostra as 5 últimas (não 20): cada uma em até 2 linhas — direção/nome/
+  número/status/horário na primeira, conteúdo (`truncate` + `title`) na segunda; erro, quando
+  tem, numa 3ª linha truncada com `title`. Os 2 componentes client (`WhatsappCloudTestForm`,
+  `WhatsappCloudManualConnectForm`) pararam de usar `useFormState` (não roda em SSR puro, usado
+  pelo teste de layout) — chamam a action direto num `onSubmit`, mesmo padrão do
+  `WhatsappEmbeddedSignupButton`; comportamento pro usuário é idêntico.
 
 ### Conexões — WhatsApp oficial, "Modo teste" (conexão manual, só admin)
 

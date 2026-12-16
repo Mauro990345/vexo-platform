@@ -36,14 +36,28 @@ const STATUS_LABELS: Record<string, string> = {
   failed: "falhou",
 };
 
-function StepLine({ label, at, pendingLabel = "não feito" }: { label: string; at: Date | null; pendingLabel?: string }) {
-  return (
-    <li className="flex items-center gap-1.5">
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${at ? "bg-vexo-success" : "bg-vexo-muted"}`} />
-      <span>{label}</span>
-      <span className="text-vexo-muted">— {at ? <LocalDateTime iso={at.toISOString()} /> : pendingLabel}</span>
-    </li>
-  );
+// Tooltip (atributo title nativo) com os dados que antes ficavam numa
+// linha própria em fonte mono — só pra não ocupar altura na tela (vídeo de
+// revisão da Meta precisa caber sem rolar, ver DESIGN.md).
+function connectionDetailsTooltip(account: {
+  wabaId: string;
+  phoneNumberId: string;
+  coexistence: boolean;
+  connectedAt: Date;
+  contactsSyncRequestedAt: Date | null;
+  historySyncRequestedAt: Date | null;
+}): string {
+  const parts = [
+    `WABA ${account.wabaId}`,
+    `Número (ID) ${account.phoneNumberId}`,
+    account.coexistence ? "Coexistência: número ativo no app do celular" : "Conectado direto à API oficial",
+    `Conectado em ${account.connectedAt.toISOString().slice(0, 16).replace("T", " ")}`,
+  ];
+  if (account.coexistence) {
+    parts.push(`Contatos: ${account.contactsSyncRequestedAt ? "pedido" : "não pedido"}`);
+    parts.push(`Histórico: ${account.historySyncRequestedAt ? "pedido" : "não pedido"}`);
+  }
+  return parts.join(" · ");
 }
 
 export default async function ClinicWhatsappOficialPage({ params }: { params: { id: string } }) {
@@ -52,7 +66,7 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
   const clinic = await prisma.clinic.findUnique({
     where: { id: params.id },
     include: {
-      whatsappCloudAccount: { include: { messages: { orderBy: { createdAt: "desc" }, take: 20 } } },
+      whatsappCloudAccount: { include: { messages: { orderBy: { createdAt: "desc" }, take: 5 } } },
     },
   });
   if (!clinic) notFound();
@@ -62,27 +76,23 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
   const lastInbound = account?.messages.find((m) => m.direction === "INBOUND");
 
   return (
-    <div className="max-w-xl space-y-3">
+    <div className="max-w-xl space-y-1 leading-snug">
       <AutoRefresh seconds={5} />
 
-      <div>
-        <Link href={`/crm/clinicas/${clinic.id}/conexoes`} className="text-card text-vexo-muted hover:text-vexo-accent">
+      <div className="flex items-baseline gap-2">
+        <Link href={`/crm/clinicas/${clinic.id}/conexoes`} className="text-meta text-vexo-muted hover:text-vexo-accent">
           ← Conexões
         </Link>
         <h1 className="text-page-title tracking-tight">WhatsApp oficial</h1>
-        <p className="mt-0.5 text-xs text-vexo-muted">
-          Conexão pela API oficial da Meta, usando o número que a empresa já tem no app WhatsApp Business. O app do
-          celular continua funcionando normalmente.
-        </p>
       </div>
 
-      <section className="rounded-block border border-vexo-border bg-vexo-surface p-block">
+      <section className="rounded-block border border-vexo-border bg-vexo-surface px-block py-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className={`h-1.5 w-1.5 rounded-full ${account ? "bg-vexo-success" : "bg-vexo-muted"}`} />
+          <div className="flex min-w-0 items-center gap-1.5 text-meta">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${account ? "bg-vexo-success" : "bg-vexo-muted"}`} />
             <span className="font-semibold">{account ? "Conectado" : "Não conectado"}</span>
             {account && (
-              <span className="text-vexo-muted">
+              <span className="min-w-0 truncate text-vexo-muted">
                 · {account.displayPhoneNumber ?? account.phoneNumberId}
                 {account.verifiedName ? ` · ${account.verifiedName}` : ""}
               </span>
@@ -93,7 +103,7 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
             <form action={disconnectWhatsappCloudAction.bind(null, clinic.id)}>
               <ConfirmSubmitButton
                 confirmMessage="Desconectar o WhatsApp oficial desta conta? O número continua funcionando no app do celular."
-                className="rounded-control border border-vexo-error/40 px-1.5 py-1 text-card font-medium text-vexo-error hover:bg-vexo-error/10"
+                className="rounded-control border border-vexo-error/40 px-1.5 py-0.5 text-meta font-medium text-vexo-error hover:bg-vexo-error/10"
               >
                 Desconectar
               </ConfirmSubmitButton>
@@ -110,45 +120,37 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
         </div>
 
         {!account && config.missing.length > 0 && (
-          <p className="mt-2 rounded-control border border-vexo-warning/30 bg-vexo-warning/10 p-2 text-card text-vexo-warning">
+          <p className="mt-1 rounded-control border border-vexo-warning/30 bg-vexo-warning/10 px-1.5 py-0.5 text-meta text-vexo-warning">
             Falta configurar no servidor: <span className="font-mono">{config.missing.join(", ")}</span>.
           </p>
         )}
 
         {account && (
-          <div className="mt-2 space-y-2 text-card">
-            <p className="text-vexo-muted">
-              {account.coexistence
-                ? "Modo Coexistência: o número continua ativo no app WhatsApp Business do celular."
-                : "Número conectado direto à API oficial."}{" "}
-              Conectado em <LocalDateTime iso={account.connectedAt.toISOString()} />.
-            </p>
-            <ul className="space-y-0.5">
-              <StepLine label="Webhook inscrito" at={account.webhookSubscribedAt} />
-              {account.coexistence && (
-                <>
-                  <StepLine label="Sincronização de contatos pedida" at={account.contactsSyncRequestedAt} />
-                  <StepLine label="Sincronização do histórico pedida" at={account.historySyncRequestedAt} />
-                </>
-              )}
-            </ul>
-            {account.setupError && (
-              <p className="whitespace-pre-line rounded-control border border-vexo-warning/30 bg-vexo-warning/10 p-2 text-vexo-warning">
-                {account.setupError}
-              </p>
-            )}
-            <p className="font-mono text-caption text-vexo-muted">
-              WABA {account.wabaId} · número {account.phoneNumberId}
+          <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2 text-meta text-vexo-muted">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${account.webhookSubscribedAt ? "bg-vexo-success" : "bg-vexo-muted"}`} />
+              Webhook inscrito
               {account.phoneStatus ? ` · status ${account.phoneStatus}` : ""}
               {account.qualityRating ? ` · qualidade ${account.qualityRating}` : ""}
-            </p>
+            </span>
+            <span className="shrink-0 cursor-help text-vexo-muted underline decoration-dotted" title={connectionDetailsTooltip(account)}>
+              detalhes
+            </span>
           </div>
+        )}
+
+        {account?.setupError && (
+          <p
+            className="mt-0.5 truncate rounded-control border border-vexo-warning/30 bg-vexo-warning/10 px-1.5 py-0.5 text-meta text-vexo-warning"
+            title={account.setupError}
+          >
+            {account.setupError}
+          </p>
         )}
       </section>
 
       {account && (
-        <section className="rounded-block border border-vexo-border bg-vexo-surface p-block">
-          <h2 className="mb-2 text-xs font-semibold">Enviar mensagem de teste</h2>
+        <section className="rounded-block border border-vexo-border bg-vexo-surface px-block py-1.5">
           <WhatsappCloudTestForm
             action={sendWhatsappCloudTestAction.bind(null, clinic.id)}
             defaultTo={lastInbound ? formatBrazilianPhoneForDisplay(lastInbound.contactNumber) : undefined}
@@ -157,18 +159,18 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
       )}
 
       {account && (
-        <section className="rounded-block border border-vexo-border bg-vexo-surface p-block">
-          <h2 className="mb-2 text-xs font-semibold">Mensagens recentes</h2>
+        <section className="rounded-block border border-vexo-border bg-vexo-surface px-block py-1.5">
+          <h2 className="mb-0.5 text-meta font-semibold">Mensagens recentes</h2>
           {account.messages.length === 0 ? (
-            <p className="text-card text-vexo-muted">
+            <p className="text-meta text-vexo-muted">
               Nenhuma mensagem ainda. Mande um &quot;oi&quot; de outro celular para este número — ela aparece aqui.
             </p>
           ) : (
             <ul className="divide-y divide-vexo-border">
               {account.messages.map((m) => (
-                <li key={m.id} className="py-1.5 text-card">
-                  <div className="flex flex-wrap items-center justify-between gap-x-2 text-vexo-muted">
-                    <span>
+                <li key={m.id} className="py-0.5 text-meta">
+                  <div className="flex items-center justify-between gap-x-2 text-vexo-muted">
+                    <span className="min-w-0 truncate">
                       <span className={m.direction === "INBOUND" ? "text-vexo-accent" : ""}>{DIRECTION_LABELS[m.direction]}</span>
                       {" · "}
                       {m.contactName ? `${m.contactName} · ` : ""}
@@ -177,8 +179,14 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
                     </span>
                     <LocalDateTime iso={m.createdAt.toISOString()} />
                   </div>
-                  <p className="mt-0.5 whitespace-pre-line break-words">{m.text ?? `[${m.type}]`}</p>
-                  {m.error && <p className="mt-0.5 text-vexo-error">{m.error}</p>}
+                  <p className="truncate" title={m.text ?? undefined}>
+                    {m.text ?? `[${m.type}]`}
+                  </p>
+                  {m.error && (
+                    <p className="truncate text-vexo-error" title={m.error}>
+                      {m.error}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
