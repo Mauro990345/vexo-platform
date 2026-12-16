@@ -1,8 +1,9 @@
 import crypto from "crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildCloudMessageBody,
   describeGraphError,
+  exchangeEmbeddedSignupCode,
   getWhatsappCloudPublicConfig,
   normalizeCloudRecipient,
   parseWhatsappCloudWebhook,
@@ -236,5 +237,39 @@ describe("getWhatsappCloudPublicConfig", () => {
     process.env.TOKEN_ENCRYPTION_KEY = "k";
     expect(getWhatsappCloudPublicConfig().missing).toEqual([]);
     process.env = saved;
+  });
+});
+
+// Diagnóstico do código 100/subcódigo 36008 ("Error validating verification
+// code") — hipótese investigada: o "code" sofre alguma mutação (corte,
+// re-encode, espaço) entre o navegador e a chamada de verdade à Meta. Estes
+// testes confirmam que o tamanho logado bate com o code de entrada, e que o
+// code em si NUNCA aparece no log (só o tamanho) — ver comentário grande em
+// connectWhatsappCloudAccount/graphRequest, whatsapp-cloud.ts.
+describe("exchangeEmbeddedSignupCode — diagnóstico de tamanho do code (nunca loga o code em si)", () => {
+  const originalEnv = { ...process.env };
+  beforeEach(() => {
+    process.env.META_APP_ID = "app-id";
+    process.env.META_WHATSAPP_APP_SECRET = "app-secret";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ access_token: "token-fake" }), { status: 200 }))
+    );
+  });
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.unstubAllGlobals();
+  });
+
+  it("loga o tamanho do code enviado à Meta, igual ao tamanho do code recebido — nunca o code em si", async () => {
+    const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const code = "A".repeat(430); // tamanho realista (ver exemplo da doc oficial)
+
+    await exchangeEmbeddedSignupCode(code);
+
+    const logs = consoleLogSpy.mock.calls.map((args) => args.join(" "));
+    expect(logs.some((line) => line.includes("enviado à Meta") && line.includes("tamanho: 430"))).toBe(true);
+    expect(logs.every((line) => !line.includes(code))).toBe(true);
+    consoleLogSpy.mockRestore();
   });
 });

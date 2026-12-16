@@ -144,6 +144,14 @@ async function graphRequest<T>(
 ): Promise<T> {
   const url = new URL(`${GRAPH_BASE}/${path.replace(/^\//, "")}`);
   for (const [k, v] of Object.entries(init.query ?? {})) url.searchParams.set(k, v);
+  // Mesmo diagnóstico do código 100/subcódigo 36008 (ver connectWhatsappCloudAccount)
+  // — só o tamanho, nunca o code em si. Lido de volta do próprio URL (não
+  // da variável original) pra pegar o valor exatamente como vai na
+  // requisição, depois do URLSearchParams — descarta qualquer mutação
+  // (corte, re-encode, espaço) entre "recebido pelo servidor" e "enviado à Meta".
+  if (path === "oauth/access_token" && init.query?.code) {
+    console.log(`[vexo:whatsapp-cloud] code enviado à Meta (oauth/access_token) — tamanho: ${url.searchParams.get("code")?.length}`);
+  }
   const headers: Record<string, string> = {};
   if (init.token) headers.Authorization = `Bearer ${init.token}`;
   if (init.body !== undefined) headers["Content-Type"] = "application/json";
@@ -310,6 +318,14 @@ function errorText(err: unknown): string {
 
 export async function connectWhatsappCloudAccount(clinicId: string, input: EmbeddedSignupResult) {
   if (!input.code) throw new Error("A janela da Meta não devolveu o código de autorização.");
+
+  // Diagnóstico do código 100/subcódigo 36008 ("Error validating
+  // verification code") — NUNCA loga o code em si, só o tamanho, pra
+  // descartar (ou confirmar) truncamento/corrupção entre o navegador e
+  // aqui. Comparar com o tamanho logado no navegador (WhatsappEmbeddedSignupButton)
+  // e o tamanho logado em exchangeEmbeddedSignupCode (o que de fato sai
+  // pra Meta) — os 3 precisam bater.
+  console.log(`[vexo:whatsapp-cloud] code recebido pelo servidor — tamanho: ${input.code.length}`);
 
   const { accessToken, expiresAt } = await exchangeEmbeddedSignupCode(input.code);
 

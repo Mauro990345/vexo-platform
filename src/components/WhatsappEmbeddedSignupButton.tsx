@@ -152,6 +152,11 @@ export function WhatsappEmbeddedSignupButton({
           setError((prev) => prev ?? "A conexão não foi concluída.");
           return;
         }
+        // Diagnóstico do código 100/subcódigo 36008 ("Error validating
+        // verification code") — nunca loga o code em si, só o tamanho, pra
+        // comparar com o tamanho logado no servidor (whatsapp-cloud.ts:
+        // "recebido pelo servidor" e "enviado à Meta"). Os 3 precisam bater.
+        console.log(`[vexo:whatsapp-cloud] code recebido do FB.login — tamanho: ${code.length}`);
         void finish(code);
       },
       {
