@@ -2101,3 +2101,17 @@ fixo gravado pelo dono/vendedor (mesmo áudio pra todo lead da conta). Tela pra 
   (`primary`) e "Cancelar" (`ghost`), lado a lado.
 - Endereço e WhatsApp exibidos são sempre os da conta (os mesmos de Automações). O CEP fica dentro
   da linha do endereço, sem linha separada.
+
+## Seletor de conta (topo do CRM)
+
+- Um só seletor (`AccountSwitcher`), no lugar do antigo "← Contas" + nome da conta. No computador
+  fica na sidebar, abaixo do logo; no celular, no cabeçalho, entre o X e "Sair" (antes o bloco só
+  existia na sidebar, escondida no celular).
+- Botão compacto `bg-vexo-surface2`: rótulo "Conta" em `text-card text-vexo-muted` e o nome da
+  conta em `text-xs font-medium`, ícone `ChevronsUpDown`. Lista em menu suspenso (`w-64`,
+  `text-xs`, bolinha de ativa/inativa), busca só com mais de 5 contas, e "Todas as contas" no fim
+  (leva para a tela Contas).
+- Trocar de conta mantém a mesma tela quando ela existe em toda conta (Automações, Briefing...);
+  senão abre o Pipeline.
+- Só equipe interna vê o seletor. Revisor vê só o nome da conta dele; o painel do cliente não tem
+  seletor.

@@ -36,8 +36,8 @@ describe("AppShell — ícone da sidebar (mesmo X da logo pública)", () => {
     // Mesmos tokens que a página pública usa pro X (stroke, não fill).
     expect(markup).toContain("stroke-vexo-pubAccent");
     expect(markup).toContain("stroke-vexo-pubFg");
-    // só um svg decorativo na sidebar (nenhum outro elemento duplicado/sobreposto)
-    expect(markup.match(/<svg/g)?.length).toBe(1);
+    // um X na sidebar (computador) e um no cabeçalho do celular — nada além disso
+    expect(markup.match(/<svg/g)?.length).toBe(2);
     expect(markup).not.toContain("rounded-lg bg-vexo-accent\"");
   });
 });

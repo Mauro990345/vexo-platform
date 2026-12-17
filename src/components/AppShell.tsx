@@ -77,9 +77,8 @@ export function AppShell({
 }: {
   navGroups: NavGroup[];
   userLabel: string;
-  // Área de "troca de contexto" abaixo do logo (ex: nome da clínica atual +
-  // link "← Clínicas") — igual ao seletor de subconta de plataformas tipo
-  // GHL/Olympus. Omitido nas telas globais do CRM.
+  // Área de "troca de contexto": seletor de conta (equipe interna) ou só o
+  // nome da conta (Revisor). Na sidebar no computador; no cabeçalho no celular.
   contextHeader?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -134,11 +133,14 @@ export function AppShell({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-vexo-border bg-vexo-surface px-4 py-3 sm:hidden">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="h-6 w-6 rounded-md bg-vexo-accent" />
-            <span className="text-sm font-semibold tracking-tight">VEXO</span>
+        {/* Celular: o mesmo contextHeader da sidebar (seletor de conta) fica
+            no cabeçalho — antes só existia na sidebar, escondida no celular,
+            e por isso "Contas" sumia. */}
+        <header className="flex items-center gap-3 border-b border-vexo-border bg-vexo-surface px-3 py-2 sm:hidden">
+          <Link href="/" className="flex shrink-0 items-center" aria-label="VEXO">
+            <VexoMark size={20} className="shrink-0" />
           </Link>
+          <div className="min-w-0 flex-1">{contextHeader}</div>
           <SignOutButton />
         </header>
 

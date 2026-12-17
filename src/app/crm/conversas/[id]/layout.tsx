@@ -1,10 +1,10 @@
-import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
+import { ACCOUNT_SWITCHER_QUERY, ClinicContextHeader } from "@/components/ClinicContextHeader";
+import { isInternal } from "@/lib/session";
 import { buildClinicNavGroups, buildReviewerNavGroups } from "@/components/clinic-nav";
 
 // Abrir uma conversa continua "dentro" do contexto da clínica dela — mesma
@@ -36,27 +36,16 @@ export default async function ConversationLayout({
         where: { status: "FAILED", dismissedAt: null, conversation: { clinicId: conversation.clinicId } },
       });
 
+  // Lista de contas do seletor: só equipe interna (Revisor vê só o nome).
+  const accounts = isInternal(role ?? "") ? await prisma.clinic.findMany(ACCOUNT_SWITCHER_QUERY) : null;
+
   return (
     <AppShell
       userLabel={`${session?.user.name} · ${role === "INTERNAL_ADMIN" ? "Admin" : reviewer ? "Revisor" : "Equipe"}`}
       navGroups={
         reviewer ? buildReviewerNavGroups(conversation.clinicId) : buildClinicNavGroups(conversation.clinicId, statusFailedCount)
       }
-      contextHeader={
-        <div className="rounded-lg bg-vexo-surface2 px-2 py-1.5">
-          {reviewer ? (
-            <p className="truncate text-xs font-medium">{conversation.clinic.name}</p>
-          ) : (
-            <>
-              <Link href="/crm" className="flex items-center gap-1 text-card text-vexo-muted hover:text-vexo-fg">
-                <ChevronLeft className="h-3 w-3 shrink-0" strokeWidth={2} />
-                Contas
-              </Link>
-              <p className="mt-0.5 truncate text-xs font-medium">{conversation.clinic.name}</p>
-            </>
-          )}
-        </div>
-      }
+      contextHeader={<ClinicContextHeader clinicId={conversation.clinicId} clinicName={conversation.clinic.name} accounts={accounts} />}
     >
       {children}
     </AppShell>

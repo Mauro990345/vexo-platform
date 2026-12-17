@@ -11,6 +11,7 @@ vi.mock("next-auth", () => ({
   getServerSession: vi.fn(async () => ({ user: { role: "INTERNAL_ADMIN", name: "Admin" } })),
 }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
+vi.mock("@/lib/prisma", () => ({ prisma: { clinic: { findMany: async () => [] } } }));
 
 async function render() {
   const { default: CrmGlobalLayout } = await import("./layout");

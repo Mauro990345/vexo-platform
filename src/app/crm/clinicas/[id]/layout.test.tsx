@@ -16,7 +16,7 @@ vi.mock("@/lib/auth", () => ({ authOptions: {} }));
 const clinicFindUniqueMock = vi.fn();
 const messageCountMock = vi.fn();
 vi.mock("@/lib/prisma", () => ({
-  prisma: { clinic: { findUnique: clinicFindUniqueMock }, message: { count: messageCountMock } },
+  prisma: { clinic: { findUnique: clinicFindUniqueMock, findMany: async () => [] }, message: { count: messageCountMock } },
 }));
 
 async function render() {
