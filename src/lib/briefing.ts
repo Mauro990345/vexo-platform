@@ -1,5 +1,5 @@
-import type { AccountType, BriefingVexoGoal } from "@prisma/client";
-import { formatBrazilianPhoneForDisplay, parseWhatsappNumberList } from "@/lib/whatsapp";
+import type { AccountType, BriefingRevenueRange, BriefingVexoGoal } from "@prisma/client";
+import { formatBrazilianPhoneForDisplay, parseWhatsappNumberList, validateBrazilianPhone } from "@/lib/whatsapp";
 
 // Regras do formulário de briefing (/briefing/[token]) — duas versões,
 // escolhidas pelo tipo da conta: Clínica (endereço e WhatsApp da clínica
@@ -206,4 +206,96 @@ export async function lookupZip(
   } catch {
     return null;
   }
+}
+
+// Respostas do formulário (público e edição do admin) — mesmas regras nos dois.
+export type BriefingFormInput = {
+  flagshipService: string;
+  currentlyAdvertises: boolean;
+  advertisingMonthlySpend: string;
+  revenueRange: BriefingRevenueRange;
+  whatTried: string;
+  hasSecretary: boolean;
+  aiPersonaName: string;
+  competitorInstagram1: string;
+  competitorInstagram2: string;
+  vexoGoal: BriefingVexoGoal;
+  vexoGoalOther: string;
+  averageTicket: string;
+  address: BriefingAddressInput;
+  whatsapps: string[];
+};
+
+// Valida as respostas que não são endereço nem WhatsApp e devolve no
+// formato das colunas do Briefing.
+export function parseBriefingAnswers(input: BriefingFormInput, accountType: AccountType) {
+  const flagshipService = input.flagshipService.trim();
+  const whatTried = input.whatTried.trim();
+  const aiPersonaName = input.aiPersonaName.trim();
+  const averageTicket = input.averageTicket.trim();
+  if (!flagshipService || !whatTried || !aiPersonaName || !averageTicket) {
+    return { ok: false as const, error: "Preencha todas as perguntas obrigatórias antes de enviar." };
+  }
+  if (input.vexoGoal === "OTHER" && !input.vexoGoalOther.trim()) {
+    return { ok: false as const, error: "Descreva qual é o objetivo principal com a VEXO." };
+  }
+  if (!getBriefingCopy(accountType).goals.some((g) => g.value === input.vexoGoal)) {
+    return { ok: false as const, error: "Escolha o objetivo principal com a VEXO." };
+  }
+  return {
+    ok: true as const,
+    data: {
+      flagshipService,
+      currentlyAdvertises: input.currentlyAdvertises,
+      advertisingMonthlySpend: input.currentlyAdvertises ? input.advertisingMonthlySpend.trim() || null : null,
+      revenueRange: input.revenueRange,
+      whatTried,
+      hasSecretary: input.hasSecretary,
+      aiPersonaName,
+      competitorInstagram1: input.competitorInstagram1.trim() || null,
+      competitorInstagram2: input.competitorInstagram2.trim() || null,
+      vexoGoal: input.vexoGoal,
+      vexoGoalOther: input.vexoGoal === "OTHER" ? input.vexoGoalOther.trim() || null : null,
+      averageTicket,
+    },
+  };
+}
+
+// Colunas de endereço do Briefing (null = sem endereço).
+export function briefingAddressColumns(a: BriefingAddress | null) {
+  return {
+    addressZip: a?.zip ?? null,
+    addressStreet: a?.street ?? null,
+    addressNumber: a?.number ?? null,
+    addressComplement: a?.complement ?? null,
+    addressDistrict: a?.district ?? null,
+    addressCity: a?.city ?? null,
+    addressState: a?.state ?? null,
+  };
+}
+
+// Volta o endereço da conta (Clinic.address, uma linha) para os campos do
+// formulário. Entende o formato que o próprio VEXO grava
+// ("Rua, número, [complemento], bairro, Cidade - UF, CEP"); null se não der.
+export function parseAddressLine(line: string | null | undefined): BriefingAddressInput | null {
+  const parts = (line ?? "").split(",").map((p) => p.trim()).filter(Boolean);
+  const zip = parts.length && /^\d{5}-?\d{3}$/.test(parts[parts.length - 1]!) ? formatZip(parts.pop()!) : "";
+  const cityState = parts.pop()?.match(/^(.+?)\s*-\s*([A-Za-z]{2})$/);
+  if (!cityState || parts.length < 3) return null;
+  const [street, number, ...rest] = parts;
+  const district = rest.pop()!;
+  return { zip, street: street!, number: number!, complement: rest.join(", "), district, city: cityState[1]!, state: cityState[2]!.toUpperCase() };
+}
+
+// Mesmos números, na mesma ordem, ignorando o jeito de escrever.
+export function sameWhatsappNumbers(a: readonly string[], b: readonly string[]): boolean {
+  const key = (list: readonly string[]) =>
+    list
+      .filter((n) => n.trim())
+      .map((n) => {
+        const v = validateBrazilianPhone(n);
+        return v.valid ? v.e164 : n.trim();
+      })
+      .join("|");
+  return key(a) === key(b);
 }

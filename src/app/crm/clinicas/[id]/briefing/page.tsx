@@ -3,7 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { requireInternalSession } from "@/lib/session";
 import { BriefingLinkSection } from "@/components/BriefingLinkSection";
 import type { BriefingRevenueRange } from "@prisma/client";
-import { BRIEFING_GOAL_LABELS, buildBriefingAddressLine, getBriefingCopy } from "@/lib/briefing";
+import { BRIEFING_GOAL_LABELS, getBriefingCopy, parseAddressLine } from "@/lib/briefing";
+import { BriefingAnswersEditor } from "@/components/BriefingAnswersEditor";
+import { formatBrazilianPhoneForDisplay } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +41,9 @@ export default async function ClinicBriefingPage({ params }: { params: { id: str
     select: {
       name: true,
       accountType: true,
+      address: true,
+      clientWhatsappNumber: true,
+      ownerWhatsappNumbers: true,
       briefingLink: { select: { token: true, clientDisplayName: true, clinicDisplayName: true } },
       briefing: true,
     },
@@ -56,18 +61,38 @@ export default async function ClinicBriefingPage({ params }: { params: { id: str
 
   const briefing = clinic.briefing;
   const copy = getBriefingCopy(clinic.accountType);
-  const addressLine =
-    briefing?.addressStreet && briefing.addressNumber && briefing.addressDistrict && briefing.addressCity
-      ? buildBriefingAddressLine({
-          zip: briefing.addressZip ?? "",
-          street: briefing.addressStreet,
-          number: briefing.addressNumber,
-          complement: briefing.addressComplement,
-          district: briefing.addressDistrict,
-          city: briefing.addressCity,
-          state: briefing.addressState ?? "",
-        })
-      : null;
+  // Endereço e WhatsApp: sempre o valor ATUAL da conta (o mesmo da aba
+  // Automações), nunca a cópia guardada no briefing.
+  const accountAddress = clinic.address?.trim() || null;
+  const accountWhatsapps = (
+    clinic.accountType === "STORE" ? clinic.ownerWhatsappNumbers : [clinic.clientWhatsappNumber ?? ""]
+  ).filter((n) => n.trim());
+  const editInitial = briefing
+    ? {
+        flagshipService: briefing.flagshipService,
+        currentlyAdvertises: briefing.currentlyAdvertises,
+        advertisingMonthlySpend: briefing.advertisingMonthlySpend ?? "",
+        revenueRange: briefing.revenueRange,
+        whatTried: briefing.whatTried,
+        hasSecretary: briefing.hasSecretary,
+        aiPersonaName: briefing.aiPersonaName,
+        competitorInstagram1: briefing.competitorInstagram1 ?? "",
+        competitorInstagram2: briefing.competitorInstagram2 ?? "",
+        vexoGoal: briefing.vexoGoal,
+        vexoGoalOther: briefing.vexoGoalOther ?? "",
+        averageTicket: briefing.averageTicket,
+        address: parseAddressLine(accountAddress) ?? {
+          zip: "",
+          street: "",
+          number: "",
+          complement: "",
+          district: "",
+          city: "",
+          state: "",
+        },
+        whatsapps: accountWhatsapps.map(formatBrazilianPhoneForDisplay),
+      }
+    : null;
 
   return (
     <div className="space-y-3">
@@ -85,10 +110,19 @@ export default async function ClinicBriefingPage({ params }: { params: { id: str
       </div>
 
       <div className="rounded-xl border border-vexo-border bg-vexo-surface p-3.5">
-        <h2 className="mb-3 text-sm font-semibold">Respostas</h2>
-        {!briefing ? (
-          <p className="text-xs text-vexo-muted">Ainda não respondido.</p>
+        {!briefing || !editInitial ? (
+          <>
+            <h2 className="mb-3 text-sm font-semibold">Respostas</h2>
+            <p className="text-xs text-vexo-muted">Ainda não respondido.</p>
+          </>
         ) : (
+          <BriefingAnswersEditor
+            clinicId={params.id}
+            accountType={clinic.accountType}
+            initial={editInitial}
+            currentAddress={accountAddress}
+            currentWhatsapps={accountWhatsapps}
+          >
           <div className="space-y-3">
             <AnswerRow question={copy.flagship} answer={briefing.flagshipService} />
             <AnswerRow
@@ -119,14 +153,14 @@ export default async function ClinicBriefingPage({ params }: { params: { id: str
               }
             />
             <AnswerRow question={copy.averageTicket} answer={briefing.averageTicket} />
-            <AnswerRow question={copy.addressTitle} answer={addressLine ?? "Não informado"} />
-            <AnswerRow question="CEP" answer={briefing.addressZip ?? "Não informado"} />
-            <AnswerRow question={copy.whatsapp} answer={briefing.contactWhatsapps.join(" · ") || "Não informado"} />
+            <AnswerRow question={copy.addressTitle} answer={accountAddress ?? "Não informado"} />
+            <AnswerRow question={copy.whatsapp} answer={accountWhatsapps.join(" · ") || "Não informado"} />
             <p className="pt-1 text-[11px] text-vexo-muted">
               Enviado em {briefing.submittedAt.toLocaleString("pt-BR")}
               {briefing.updatedAt > briefing.submittedAt && ` · atualizado em ${briefing.updatedAt.toLocaleString("pt-BR")}`}
             </p>
           </div>
+          </BriefingAnswersEditor>
         )}
       </div>
     </div>
