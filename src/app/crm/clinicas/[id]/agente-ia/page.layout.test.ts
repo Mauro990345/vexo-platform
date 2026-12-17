@@ -32,7 +32,9 @@ vi.mock("@/lib/prisma", () => ({
     clinic: {
       findUnique: vi.fn(async () => ({
         id: "clinic-1",
-        aiSystemPrompt: "Você é a assistente virtual da clínica X. Responda sempre em português, de forma acolhedora.",
+        // Longo de propósito: o espelho de medição do PromptTextarea tem a altura do prompt inteiro —
+        // solto, esticava a página com milhares de px vazios depois do "Salvar" (ver teste no fim).
+        aiSystemPrompt: Array.from({ length: 150 }, (_, i) => `Linha ${i + 1}: texto comprido do prompt que quebra em várias linhas na tela.`).join("\n"),
         confirmationVideoUrl: "https://example.com/video.mp4",
         confirmationVideoCaption: "Vou te mandar um vídeo rápido mostrando como é o nosso atendimento 🙂",
         attendanceTipMessage: "Se puder, chegue uns 15 minutinhos antes, teremos um cafezinho te esperando.",
@@ -146,7 +148,7 @@ describe("Agente de IA — página real não estoura a largura no celular (bug r
     await page.close();
   });
 
-  it("compacta: balões de ajuda abertos não estouram a tela, prompt baixo e Salvar à vista sem rolar", async () => {
+  it("compacta: balões de ajuda abertos não estouram a tela e Salvar à vista sem rolar", async () => {
     for (const { width, height } of [{ width: 360, height: 700 }, { width: DESKTOP_WIDTH, height: 900 }]) {
       const page = await browser.newPage({ viewport: { width, height } });
       await page.setContent(html);
@@ -160,13 +162,36 @@ describe("Agente de IA — página real não estoura a largura no celular (bug r
       }));
       expect(scrollWidth, `${width}px com balões abertos`).toBeLessThanOrEqual(clientWidth);
 
-      const textareaHeight = await page.evaluate(() => document.querySelector("textarea#aiSystemPrompt")!.getBoundingClientRect().height);
-      expect(textareaHeight).toBeLessThan(300); // ~15 linhas de 11px; antes eram 28 linhas
 
       const save = page.getByRole("button", { name: "Salvar configuração" });
       const box = await save.boundingBox();
       expect(box, `${width}px: "Salvar configuração" visível sem rolar`).not.toBeNull();
       expect(box!.y + box!.height).toBeLessThanOrEqual(height);
+      await page.close();
+    }
+  });
+
+  it("página termina logo depois do conteúdo em todas as abas (sem espaço vazio no fim)", async () => {
+    for (const width of [390, DESKTOP_WIDTH]) {
+      const page = await browser.newPage({ viewport: { width, height: 700 } });
+      await page.setContent(html);
+      await page.waitForTimeout(50);
+      for (const label of TAB_LABELS) {
+        await page.getByRole("button", { name: label, exact: true }).click();
+        await page.waitForTimeout(30);
+        const gap = await page.evaluate(() => {
+          // Sem JS (HTML estático), aplica o que o PromptTextarea faz ao carregar: números com a
+          // altura da caixa e espelho com a largura dela — senão a coluna de números estica a caixa
+          // e esconde o bug.
+          const ta = document.querySelector("textarea#aiSystemPrompt") as HTMLElement;
+          (ta.previousElementSibling as HTMLElement).style.height = `${ta.getBoundingClientRect().height}px`;
+          const mirror = [...document.querySelectorAll<HTMLElement>("div")].find((el) => el.className.includes("whitespace-pre-wrap"))!;
+          mirror.style.width = `${ta.clientWidth - 24}px`;
+          const panel = [...document.querySelectorAll("main > div > div > div > div")].find((el) => !(el as HTMLElement).hidden && el.parentElement?.className.includes("pt-4"))!;
+          return document.documentElement.scrollHeight - Math.max(window.innerHeight, panel.getBoundingClientRect().bottom + scrollY);
+        });
+        expect(gap, `aba "${label}" em ${width}px: ${gap}px vazios no fim`).toBeLessThanOrEqual(40); // só o padding de baixo do <main>
+      }
       await page.close();
     }
   });

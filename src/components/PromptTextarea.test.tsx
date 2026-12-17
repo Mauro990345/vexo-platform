@@ -43,11 +43,11 @@ describe("PromptTextarea", () => {
     expect(textareaTag).not.toContain("whitespace-pre\"");
   });
 
-  it("espelho de medição (whitespace-pre-wrap) existe fora da tela, uma linha por entrada, pra manter a numeração alinhada mesmo com linha quebrando", () => {
+  it("espelho de medição (whitespace-pre-wrap) existe invisível, uma linha por entrada, pra manter a numeração alinhada mesmo com linha quebrando", () => {
     const markup = renderToStaticMarkup(
       <PromptTextarea id="aiSystemPrompt" name="aiSystemPrompt" defaultValue={"Linha 1\nLinha 2"} placeholder="" />
     );
     expect(markup).toContain("whitespace-pre-wrap");
-    expect(markup).toContain("left-[-9999px]");
+    expect(markup).toContain('<div aria-hidden="true" class="h-0 overflow-hidden">'); // espelho cortado: não estica a página
   });
 });
