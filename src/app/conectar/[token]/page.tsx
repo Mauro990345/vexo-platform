@@ -5,6 +5,9 @@ import {
   refreshWhatsappStatus,
   type WhatsappConnectionState,
 } from "@/lib/whatsapp-connection";
+import { getWhatsappCloudPublicConfig } from "@/lib/whatsapp-cloud";
+import { WhatsappEmbeddedSignupButton } from "@/components/WhatsappEmbeddedSignupButton";
+import { connectWhatsappCloudFromBundleAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +32,11 @@ const CHANNEL_COPY = {
 // atualizado na própria página — ver o bloco dedicado logo abaixo, que lê
 // o estado direto de bundle.clinicId em vez de um ConnectionLink.
 const BUNDLE_CHANNEL_ORDER = ["instagram", "google-calendar"] as const;
+
+const WHATSAPP_CLOUD_COPY = {
+  title: "WhatsApp oficial",
+  description: "Autoriza o VEXO a responder pelo número do seu WhatsApp Business, que continua no app.",
+};
 
 const WHATSAPP_COPY = {
   title: "WhatsApp",
@@ -131,7 +139,17 @@ export default async function ConectarPage({
 
   const bundle = await prisma.connectionBundle.findUnique({
     where: { token: params.token },
-    include: { clinic: { select: { name: true } }, links: true },
+    include: {
+      clinic: {
+        select: {
+          name: true,
+          instagramAccount: { select: { needsReconnectAt: true } },
+          googleCalendarAccount: { select: { needsReconnectAt: true } },
+          whatsappCloudAccount: { select: { id: true } },
+        },
+      },
+      links: true,
+    },
   });
 
   if (!bundle || bundle.expiresAt < new Date()) {
@@ -142,11 +160,19 @@ export default async function ConectarPage({
     );
   }
 
-  const channelLinks = BUNDLE_CHANNEL_ORDER.map((channel) => ({
-    channel,
-    copy: CHANNEL_COPY[channel],
-    link: bundle.links.find((l) => l.channel === channel) ?? null,
-  }));
+  // Conectado = conectado por este link OU a conta já tem a conexão
+  // funcionando (ex.: feita antes pelo CRM) — nunca pede de novo. Conexão
+  // marcada pra reconectar (token vencido) volta a mostrar o botão.
+  const accountConnected = {
+    instagram: Boolean(bundle.clinic.instagramAccount && !bundle.clinic.instagramAccount.needsReconnectAt),
+    "google-calendar": Boolean(bundle.clinic.googleCalendarAccount && !bundle.clinic.googleCalendarAccount.needsReconnectAt),
+  };
+  const channelLinks = BUNDLE_CHANNEL_ORDER.map((channel) => {
+    const link = bundle.links.find((l) => l.channel === channel) ?? null;
+    return { channel, copy: CHANNEL_COPY[channel], link, connected: Boolean(link?.usedAt) || accountConnected[channel] };
+  });
+  const whatsappCloudConnected = Boolean(bundle.clinic.whatsappCloudAccount);
+  const whatsappCloudConfig = getWhatsappCloudPublicConfig();
 
   // WhatsApp não usa OAuth (sem callback pra voltar aqui) — pareia por QR
   // code direto na Evolution API, então o estado (conectado ou não, e o QR
@@ -173,7 +199,7 @@ export default async function ConectarPage({
     }
   }
 
-  const allDone = channelLinks.every((c) => c.link?.usedAt) && whatsappStatus === "open";
+  const allDone = channelLinks.every((c) => c.connected) && whatsappCloudConnected && whatsappStatus === "open";
 
   return (
     <Shell>
@@ -183,7 +209,7 @@ export default async function ConectarPage({
         </p>
       )}
 
-      <h2 className="text-base font-semibold">Conectar Instagram + Google Calendar + WhatsApp</h2>
+      <h2 className="text-base font-semibold">Conectar Instagram + Google Calendar + WhatsApp oficial</h2>
       <p className="mt-2 text-sm text-vexo-muted">
         {allDone
           ? "Tudo conectado! Pode fechar esta página."
@@ -199,8 +225,7 @@ export default async function ConectarPage({
       )}
 
       <div className="mt-5 space-y-2.5">
-        {channelLinks.map(({ channel, copy, link: channelLink }) => {
-          const connected = Boolean(channelLink?.usedAt);
+        {channelLinks.map(({ channel, copy, link: channelLink, connected }) => {
           return (
             <div
               key={channel}
@@ -228,6 +253,42 @@ export default async function ConectarPage({
             </div>
           );
         })}
+
+        {/* WhatsApp oficial (Cloud API, coexistência) — mesmo botão e mesmo
+            fluxo do CRM (WhatsappEmbeddedSignupButton); a diferença é só a
+            ação do servidor, autorizada pelo token do link, não por sessão. */}
+        <div className="rounded-lg border border-vexo-border px-3 py-2.5 text-left">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{WHATSAPP_CLOUD_COPY.title}</p>
+              <p className="mt-0.5 truncate text-xs text-vexo-muted">{WHATSAPP_CLOUD_COPY.description}</p>
+            </div>
+            {whatsappCloudConnected ? (
+              <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-vexo-success">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-vexo-success/15">✓</span>
+                Conectado
+              </span>
+            ) : whatsappCloudConfig.missing.length > 0 ? (
+              <span className="shrink-0 text-xs text-vexo-muted">Indisponível</span>
+            ) : null}
+          </div>
+          {!whatsappCloudConnected && whatsappCloudConfig.missing.length === 0 && (
+            <div className="mt-2.5 space-y-2 border-t border-vexo-border pt-2.5">
+              <p className="text-card leading-normal text-vexo-muted">
+                Antes de conectar: deixe o WhatsApp Business do seu celular aberto e atualizado. Durante a conexão
+                você vai receber uma mensagem do Facebook Business no próprio WhatsApp Business: toque em Conectar e
+                depois em Confirmar. Se a verificação em duas etapas estiver ligada, desative antes.
+              </p>
+              <WhatsappEmbeddedSignupButton
+                appId={whatsappCloudConfig.appId!}
+                configId={whatsappCloudConfig.configId!}
+                graphApiVersion={whatsappCloudConfig.graphApiVersion}
+                connectAction={connectWhatsappCloudFromBundleAction.bind(null, bundle.token)}
+                variant="primary"
+              />
+            </div>
+          )}
+        </div>
 
         <div className="rounded-lg border border-vexo-border px-3 py-2.5 text-left">
           <div className="flex items-center justify-between gap-3">

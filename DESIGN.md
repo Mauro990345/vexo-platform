@@ -1567,6 +1567,22 @@ que a tela Configurações sobrescreve. Nunca "M8 Growth" nessas páginas.
   pra exibir "Gerenciar" (conectado sem `disconnectAction`) virou código morto e foi removida
   junto (prop `openInNewTab` do `ConnectionCard` também saiu, sem mais nenhum uso).
 
+## Link combinado (`/conectar/[token]`) — WhatsApp oficial incluído
+
+Página pública do cliente (sem login), aberta pelo "Gerar link combinado (Instagram + Google
+Calendar + WhatsApp)" da tela Conexões. Mesmo cartão compacto de sempre, uma linha por conexão:
+Instagram, Google Calendar, WhatsApp oficial e, por último, o WhatsApp de notificações da
+secretária (Evolution, QR code — intocado).
+
+- **WhatsApp oficial**: o mesmo `WhatsappEmbeddedSignupButton` do CRM (coexistência, sem nenhuma
+  mudança no fluxo), `variant="primary"`, com um aviso curto acima (`text-card`, `text-vexo-muted`)
+  pedindo o app aberto/atualizado, Conectar + Confirmar no app e verificação em duas etapas
+  desligada. Sem configuração da Meta no servidor, mostra "Indisponível".
+- **"Conectado"** quando a conta já tem a conexão (feita pelo link ou antes, pelo CRM), nunca pede
+  de novo; Instagram/Google marcados pra reconectar voltam a mostrar "Conectar".
+- O servidor conecta pela ação `connectWhatsappCloudFromBundleAction` (`conectar/[token]/
+  actions.ts`): o token do link é a autorização e a conta é sempre a dona do link.
+
 ## Conversa (`/crm/conversas/[id]`) — atualização automática, sem gatilho visível
 
 - **Mensagens novas entram sozinhas, a cada ~3.5s, sem recarregar a página**: a lista de
