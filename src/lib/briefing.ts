@@ -1,5 +1,5 @@
 import type { AccountType, BriefingVexoGoal } from "@prisma/client";
-import { formatBrazilianPhoneForDisplay, validateBrazilianPhone } from "@/lib/whatsapp";
+import { formatBrazilianPhoneForDisplay, parseWhatsappNumberList } from "@/lib/whatsapp";
 
 // Regras do formulário de briefing (/briefing/[token]) — duas versões,
 // escolhidas pelo tipo da conta: Clínica (endereço e WhatsApp da clínica
@@ -93,24 +93,35 @@ export function buildBriefingAddressLine(a: BriefingAddress): string {
   return [a.street, a.number, a.complement, a.district, `${a.city} - ${a.state}`, a.zip].filter(Boolean).join(", ");
 }
 
-export function parseBriefingWhatsapp(raw: string): { ok: true; display: string } | { ok: false; error: string } {
-  const v = validateBrazilianPhone(raw);
-  if (!v.valid) return { ok: false, error: "Informe um WhatsApp válido, com DDD." };
-  return { ok: true, display: formatBrazilianPhoneForDisplay(v.localDigits) };
+// Clínica: um número (o da clínica). Loja: de 1 a 3 (quem recebe os
+// orçamentos), sem repetir. Devolve no formato "(21) 99822-3038".
+export function parseBriefingWhatsapps(
+  raws: readonly string[],
+  accountType: AccountType
+): { ok: true; numbers: string[] } | { ok: false; error: string } {
+  const parsed = parseWhatsappNumberList(accountType === "STORE" ? raws : raws.slice(0, 1));
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error.startsWith("No máximo") ? parsed.error : "Informe um WhatsApp válido, com DDD." };
+  }
+  if (parsed.numbers.length === 0) return { ok: false, error: "Informe um WhatsApp válido, com DDD." };
+  return { ok: true, numbers: parsed.numbers.map(formatBrazilianPhoneForDisplay) };
 }
 
 // O que o envio do briefing grava na conta — nunca sobrescreve o que o
-// admin já preencheu.
+// admin já preencheu: endereço; na Clínica, o WhatsApp da clínica; na Loja,
+// a lista de quem recebe os orçamentos.
 export function buildClinicUpdatesFromBriefing(params: {
   accountType: AccountType;
-  clinic: { address: string | null; ownerWhatsappNumber: string | null };
+  clinic: { address: string | null; clientWhatsappNumber: string | null; ownerWhatsappNumbers: readonly string[] };
   address: BriefingAddress | null;
-  whatsappDisplay: string;
-}): { address?: string; ownerWhatsappNumber?: string } {
-  const updates: { address?: string; ownerWhatsappNumber?: string } = {};
+  whatsapps: string[];
+}): { address?: string; clientWhatsappNumber?: string; ownerWhatsappNumbers?: string[] } {
+  const updates: { address?: string; clientWhatsappNumber?: string; ownerWhatsappNumbers?: string[] } = {};
   if (params.address && !params.clinic.address?.trim()) updates.address = buildBriefingAddressLine(params.address);
-  if (params.accountType === "STORE" && !params.clinic.ownerWhatsappNumber?.trim()) {
-    updates.ownerWhatsappNumber = params.whatsappDisplay;
+  if (params.accountType === "STORE") {
+    if (params.clinic.ownerWhatsappNumbers.every((n) => !n.trim())) updates.ownerWhatsappNumbers = params.whatsapps;
+  } else if (!params.clinic.clientWhatsappNumber?.trim() && params.whatsapps[0]) {
+    updates.clientWhatsappNumber = params.whatsapps[0];
   }
   return updates;
 }
@@ -136,7 +147,7 @@ export function getBriefingCopy(accountType: AccountType): BriefingCopy {
       revenue: "Qual a faixa de faturamento atual da loja/empresa?",
       hasSecretary: "Você tem vendedor ou atendente?",
       addressTitle: "Endereço da loja (se tiver loja física)",
-      whatsapp: "WhatsApp do vendedor ou dono (para onde a IA transfere o cliente)",
+      whatsapp: "WhatsApp de quem recebe os orçamentos (dono e/ou vendedor)",
       goals: [
         { value: "SELL_MORE", label: "Vender mais" },
         { value: "ANSWER_CUSTOMERS_FASTER", label: "Responder os clientes mais rápido" },

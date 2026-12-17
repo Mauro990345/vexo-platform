@@ -2027,11 +2027,8 @@ nenhum componente novo.
   editável (não só na criação) porque é razoável corrigir/decidir o tipo depois de já ter criado a
   conta. Legenda abaixo do seletor explica a diferença (Clínica tem agendamento; Loja qualifica o
   lead e transfere pro WhatsApp do dono/vendedor).
-- **Campo "WhatsApp do dono/vendedor"** — novo `<input>` em Automações > Configuração, logo abaixo
-  do "WhatsApp da clínica" já existente, mesmo estilo e mesma validação (`validateBrazilianPhone`).
-  Rótulo deixa explícito "(só conta Loja)" — o campo fica visível pra toda conta (não é condicional
-  no tipo selecionado, pra não precisar de JS no formulário só por isso), mas só é lido/usado de
-  verdade quando `accountType === "STORE"`.
+- **"WhatsApp de quem recebe os orçamentos"** (substituiu "WhatsApp do dono/vendedor") — ver a
+  seção "Automações > Configuração — WhatsApp por tipo de conta", no fim deste arquivo.
 - **Aba "Fotos de resultado" → "Fotos do catálogo"** — na tela Agente de IA, o rótulo da aba e o
   texto de ajuda acima do formulário de fotos mudam condicionalmente quando `accountType === "STORE"`
   (sem mudar nenhum campo do formulário em si — a seleção de gênero continua existindo, só deixa de
@@ -2039,13 +2036,10 @@ nenhum componente novo.
 - Nenhuma cor, tamanho ou espaçamento novo — tudo reaproveita classes Tailwind já usadas nas linhas
   vizinhas de cada formulário (`text-xs text-vexo-muted`, `rounded-lg border-vexo-border`, etc.).
 
-## Automações > Configuração — "Link do Google Maps" (mensagem de endereço)
+## Automações > Configuração — "Link do Google Maps" (removido)
 
-Campo novo logo abaixo de "Endereço da clínica", no **mesmo padrão dos campos que já existem**
-na tela (rótulo `text-xs text-vexo-muted`, campo `rounded-lg` com `px-2.5 py-1.5 text-xs`, ajuda em
-`text-caption text-vexo-muted`) — nada maior nem mais espaçado. Quando o link está preenchido mas
-não deu pra ler a localização (sem Waze), aparece só uma linha de aviso pequena embaixo do campo,
-em `text-caption text-vexo-warning` (cor de alerta que já existe, sem fundo nem caixa).
+O campo saiu da tela: os botões Google Maps e Waze são montados pelo endereço da conta (busca por
+endereço, com CEP). Contas que já tinham link salvo continuam usando o link e as coordenadas dele.
 
 ## Tela Status — "Enviadas pelo plano B"
 
@@ -2086,3 +2080,14 @@ fixo gravado pelo dono/vendedor (mesmo áudio pra todo lead da conta). Tela pra 
 - Obrigatório na Clínica; opcional na Loja ("se tiver loja física").
 - WhatsApp: `type="tel"` com máscara `(00) 00000-0000`.
 - Mobile: cartão com `p-4` (`sm:p-6`) e margens menores na página pra caber em tela estreita.
+
+## Automações > Configuração — WhatsApp por tipo de conta
+
+- Só aparece o campo que serve ao tipo salvo: Clínica vê "WhatsApp da clínica"; Loja vê "WhatsApp
+  de quem recebe os orçamentos". Nunca os dois.
+- Lista da Loja (`WhatsappNumberList`): até 3 campos no mesmo estilo dos outros, um embaixo do outro
+  (`space-y-1.5`), cada um com um `X` pequeno (`text-vexo-muted`, vermelho no hover) para remover;
+  embaixo, link discreto "+ Adicionar número" (`text-xs text-vexo-accent`) até o limite. Sem caixa
+  de marcar: número preenchido recebe, campo em branco não.
+- O mesmo componente aparece no briefing da Loja ("+ Adicionar outro número", com a máscara do
+  briefing).

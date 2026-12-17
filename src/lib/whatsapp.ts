@@ -75,6 +75,28 @@ export function validateBrazilianPhone(
   };
 }
 
+export const MAX_OWNER_WHATSAPP_NUMBERS = 3;
+
+// Lista de WhatsApps (quem recebe o aviso do orçamento, contas Loja):
+// ignora campos vazios e números repetidos; recusa inválido ou mais de 3.
+export function parseWhatsappNumberList(
+  raws: readonly string[]
+): { ok: true; numbers: string[] } | { ok: false; error: string } {
+  const numbers: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of raws.map((r) => r.trim()).filter(Boolean)) {
+    const v = validateBrazilianPhone(raw);
+    if (!v.valid) return { ok: false, error: v.reason };
+    if (seen.has(v.e164)) continue;
+    seen.add(v.e164);
+    numbers.push(raw);
+  }
+  if (numbers.length > MAX_OWNER_WHATSAPP_NUMBERS) {
+    return { ok: false, error: `No máximo ${MAX_OWNER_WHATSAPP_NUMBERS} números.` };
+  }
+  return { ok: true, numbers };
+}
+
 // Formata pra exibição legível (ex.: na descrição do evento do Google
 // Calendar) — "(21) 99822-3038" em vez do E.164 cru ("5521998223038").
 // Só formata o que já bate com um celular (DDD + 9 dígitos) ou fixo (DDD +
@@ -293,7 +315,7 @@ export function formatEscalationAlert(params: {
 }
 
 // Aviso ao dono/vendedor de uma conta STORE (ver AccountType,
-// Clinic.ownerWhatsappNumber) quando a IA qualifica um lead — mecanismo
+// Clinic.ownerWhatsappNumbers) quando a IA qualifica um lead — mecanismo
 // NOVO, independente de formatEscalationAlert acima (que não tem nenhum
 // call site — removida do produto, não reativada aqui). Pedido explícito:
 // resumo SIMPLES, últimas mensagens BRUTAS da conversa, sem nenhuma síntese

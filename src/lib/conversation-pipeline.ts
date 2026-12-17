@@ -66,7 +66,7 @@ import { findMostRecentNoShowAppointment, buildNoShowReplyContext, buildColdLead
 import { parseBrazilLocalDateTime, formatAsBrazilLocalDateTime, startOfBrazilDay } from "@/lib/timezone";
 import { resolveBatchTimestamps } from "@/lib/message-batch-timestamps";
 import { withConversationLock } from "@/lib/conversation-lock";
-import { buildClinicAddressCard, buildClinicAddressMessage, claimAddressMessage, encodeAddressCard } from "@/lib/clinic-location";
+import { buildClinicAddressCard, buildClinicAddressMessage, claimAddressMessage, clinicMapLinks, encodeAddressCard } from "@/lib/clinic-location";
 
 export { toChatHistory } from "@/lib/chat-history";
 
@@ -103,8 +103,19 @@ export function resolveClinicWhatsappLink(clientWhatsappNumber: string | null | 
   return validation.valid ? validation.e164 : null;
 }
 
-// Monta e envia o aviso de lead qualificado ao dono/vendedor de uma conta
-// STORE (ver AccountType, Clinic.ownerWhatsappNumber, formatQualifiedLeadAlert),
+// Números que recebem o aviso do orçamento: só os válidos, sem repetir
+// (o mesmo número escrito de jeitos diferentes conta uma vez).
+export function resolveOwnerAlertNumbers(numbers: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const n of numbers) {
+    const e164 = resolveClinicWhatsappLink(n);
+    if (e164 && !out.includes(e164)) out.push(e164);
+  }
+  return out;
+}
+
+// Monta e envia o aviso de lead qualificado a todos os números de uma conta
+// STORE (ver AccountType, Clinic.ownerWhatsappNumbers, formatQualifiedLeadAlert),
 // e marca a trava final de "uma vez só" (Conversation.qualifiedLeadAlertSentAt)
 // — reaproveitada pelos 3 caminhos até esse aviso: pedido explícito de
 // humano/mensagem hostil (classifyConversation, dentro de
@@ -113,24 +124,25 @@ export function resolveClinicWhatsappLink(clientWhatsappNumber: string | null | 
 // (processSellerTransferTimeouts, abaixo — roda fora de qualquer turno,
 // então nunca tem `lead`/`clinic`/`chatHistory` de uma closure pra
 // reaproveitar; por isso todos os dados entram explícitos por parâmetro).
-// Só envia quando há instância WhatsApp e número do dono configurados e
-// válidos; falha ao enviar (ex.: instância desconectada) nunca deve
-// quebrar o turno da IA nem o job do worker, só fica registrada no log —
-// NÃO marca qualifiedLeadAlertSentAt nesse caso, pra poder tentar de novo
+// Só envia quando há instância WhatsApp e ao menos um número válido. Envia
+// a todos ao mesmo tempo; a falha de um não impede os outros e só fica no
+// log. Marca qualifiedLeadAlertSentAt se ao menos um recebeu (não repete
+// pros que já receberam); se todos falharem, não marca, pra tentar de novo
 // (próximo turno, ou próximo ciclo do job de timeout).
 async function sendQualifiedLeadAlert(params: {
   clinicId: string;
   conversationId: string;
   whatsappInstanceName: string | null;
-  ownerWhatsappNumber: string | null;
+  ownerWhatsappNumbers: readonly string[];
   leadName: string | null;
   leadPhone: string | null;
   leadIgUsername: string | null;
   reason: string | null;
   recentMessages: { sender: "LEAD" | "IA"; content: string }[];
 }): Promise<void> {
-  const ownerWhatsappE164 = resolveClinicWhatsappLink(params.ownerWhatsappNumber);
-  if (!ownerWhatsappE164 || !params.whatsappInstanceName) return;
+  const targets = resolveOwnerAlertNumbers(params.ownerWhatsappNumbers);
+  const instanceName = params.whatsappInstanceName;
+  if (targets.length === 0 || !instanceName) return;
   try {
     const alertText = formatQualifiedLeadAlert({
       leadName: params.leadName,
@@ -139,7 +151,13 @@ async function sendQualifiedLeadAlert(params: {
       reason: params.reason,
       recentMessages: params.recentMessages,
     });
-    await sendWhatsappMessage(params.whatsappInstanceName, ownerWhatsappE164, alertText);
+    const results = await Promise.allSettled(targets.map((to) => sendWhatsappMessage(instanceName, to, alertText)));
+    results.forEach((r, i) => {
+      if (r.status === "rejected") {
+        console.error(`[vexo:store-alert] Falha ao avisar ${targets[i]} (conversa=${params.conversationId}):`, r.reason);
+      }
+    });
+    if (!results.some((r) => r.status === "fulfilled")) return;
     await prisma.conversation.update({
       where: { id: params.conversationId },
       data: { qualifiedLeadAlertSentAt: new Date() },
@@ -1766,7 +1784,7 @@ export async function handleInboundInstagramMessage(
     // saiu.
 
     // Aviso ao dono/vendedor de uma conta STORE (ver AccountType,
-    // Clinic.ownerWhatsappNumber) — mecanismo NOVO e independente do
+    // Clinic.ownerWhatsappNumbers) — mecanismo NOVO e independente do
     // aviso à secretária removido acima (nunca reativa
     // notifyWhatsappNumber/notifyWhatsappEnabled). Este caminho é só pro
     // pedido EXPLÍCITO de humano/mensagem hostil (sinal direto do próprio
@@ -1785,7 +1803,7 @@ export async function handleInboundInstagramMessage(
         clinicId: clinic.id,
         conversationId: conversation.id,
         whatsappInstanceName: clinic.whatsappInstanceName,
-        ownerWhatsappNumber: clinic.ownerWhatsappNumber,
+        ownerWhatsappNumbers: clinic.ownerWhatsappNumbers,
         leadName: lead.name,
         leadPhone: lead.phone,
         leadIgUsername: lead.igUsername,
@@ -2951,7 +2969,7 @@ export async function handleInboundInstagramMessage(
         clinicId: clinic.id,
         conversationId: conversation.id,
         whatsappInstanceName: clinic.whatsappInstanceName,
-        ownerWhatsappNumber: clinic.ownerWhatsappNumber,
+        ownerWhatsappNumbers: clinic.ownerWhatsappNumbers,
         leadName: lead.name,
         leadPhone: lead.phone,
         leadIgUsername: lead.igUsername,
@@ -3428,7 +3446,7 @@ export async function processSellerTransferTimeouts(): Promise<{ expiredOffers: 
         clinicId: clinic.id,
         conversationId: conv.id,
         whatsappInstanceName: clinic.whatsappInstanceName,
-        ownerWhatsappNumber: clinic.ownerWhatsappNumber,
+        ownerWhatsappNumbers: clinic.ownerWhatsappNumbers,
         leadName: lead.name,
         leadPhone: lead.phone,
         leadIgUsername: lead.igUsername,
@@ -3758,22 +3776,26 @@ export function findReschedulableAppointment<T extends { scheduledAt: Date }>(ex
   return existing && existing.scheduledAt.getTime() > now.getTime() ? existing : null;
 }
 
-// Pino do WhatsApp com as coordenadas do link do Maps salvo na conta. Null
-// sem endereço ou sem coordenadas (a confirmação já leva o endereço).
-// fallbackText: plano B em texto, se a Evolution recusar a localização.
+// Endereço no WhatsApp, logo depois da confirmação. Com coordenadas salvas
+// (contas que tinham o link do Maps), vai o pino nativo; sem elas, vai o
+// endereço em texto com os links do Maps e do Waze (busca pelo endereço).
+// `text` também é o plano B se a Evolution recusar o pino. Null sem endereço.
 export function buildWhatsappClinicLocation(clinic: {
   name: string;
   address: string | null;
   googleMapsUrl: string | null;
   googleMapsLat: number | null;
   googleMapsLng: number | null;
-}): { location: WhatsappLocation; fallbackText: string } | null {
-  const address = clinic.address?.trim();
-  if (!address || clinic.googleMapsLat == null || clinic.googleMapsLng == null) return null;
-  const mapsUrl = clinic.googleMapsUrl?.trim();
+}): { location: WhatsappLocation | null; text: string } | null {
+  const links = clinicMapLinks(clinic);
+  if (!links) return null;
+  const address = clinic.address!.trim();
   return {
-    location: { latitude: clinic.googleMapsLat, longitude: clinic.googleMapsLng, name: clinic.name, address },
-    fallbackText: [`📍 ${address}`, ...(mapsUrl ? [`Google Maps: ${mapsUrl}`] : [])].join("\n"),
+    location:
+      clinic.googleMapsLat != null && clinic.googleMapsLng != null
+        ? { latitude: clinic.googleMapsLat, longitude: clinic.googleMapsLng, name: clinic.name, address }
+        : null,
+    text: [`📍 ${address}`, `Google Maps: ${links.maps}`, `Waze: ${links.waze}`].join("\n"),
   };
 }
 
@@ -3839,7 +3861,7 @@ async function maybeSendWhatsappConfirmation(params: { clinicId: string; convers
         scheduledFor: new Date(),
       },
     }),
-    // Localização nativa logo depois da confirmação — mesma transação, então
+    // Endereço (pino ou texto com links) logo depois da confirmação — mesma transação, então
     // sai uma vez só por agendamento (whatsappConfirmationSentAt).
     ...(location
       ? [
@@ -3849,8 +3871,8 @@ async function maybeSendWhatsappConfirmation(params: { clinicId: string; convers
               direction: "OUTBOUND",
               sender: "SYSTEM",
               channel: "WHATSAPP",
-              content: location.fallbackText,
-              whatsappLocation: encodeWhatsappLocation(location.location),
+              content: location.text,
+              ...(location.location ? { whatsappLocation: encodeWhatsappLocation(location.location) } : {}),
               status: "PENDING",
               scheduledFor: new Date(Date.now() + ATTENDANCE_ADDRESS_DELAY_MS),
             },

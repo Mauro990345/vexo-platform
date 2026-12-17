@@ -7,7 +7,7 @@ import {
   getBriefingCopy,
   lookupZip,
   parseBriefingAddress,
-  parseBriefingWhatsapp,
+  parseBriefingWhatsapps,
 } from "./briefing";
 
 const full = {
@@ -39,37 +39,44 @@ describe("briefing", () => {
     );
   });
 
-  it("WhatsApp brasileiro com DDD", () => {
-    expect(parseBriefingWhatsapp("(21) 99822-3038").ok).toBe(true);
-    expect(parseBriefingWhatsapp("99822-3038").ok).toBe(false);
+  it("WhatsApp: um na clínica, de 1 a 3 na loja, sem repetir", () => {
+    expect(parseBriefingWhatsapps(["21998223038"], "CLINIC")).toEqual({ ok: true, numbers: ["(21) 99822-3038"] });
+    expect(parseBriefingWhatsapps(["99822-3038"], "CLINIC").ok).toBe(false);
+    expect(parseBriefingWhatsapps(["", ""], "STORE").ok).toBe(false);
+    expect(parseBriefingWhatsapps(["(21) 99822-3038", "5521998223038", "11 3333-4444"], "STORE")).toEqual({
+      ok: true,
+      numbers: ["(21) 99822-3038", "(11) 3333-4444"],
+    });
   });
 
   it("não sobrescreve o que o admin já preencheu", () => {
     const r = parseBriefingAddress(full, true);
     const address = r.ok ? r.address : null;
+    const empty = { address: null, clientWhatsappNumber: null, ownerWhatsappNumbers: [] };
+    expect(
+      buildClinicUpdatesFromBriefing({ accountType: "STORE", clinic: empty, address, whatsapps: ["(21) 99822-3038", "(11) 3333-4444"] })
+    ).toEqual({
+      address: "Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200",
+      ownerWhatsappNumbers: ["(21) 99822-3038", "(11) 3333-4444"],
+    });
     expect(
       buildClinicUpdatesFromBriefing({
         accountType: "STORE",
-        clinic: { address: null, ownerWhatsappNumber: null },
+        clinic: { address: "Rua X, 1", clientWhatsappNumber: null, ownerWhatsappNumbers: ["(11) 90000-0000"] },
         address,
-        whatsappDisplay: "(21) 99822-3038",
-      })
-    ).toEqual({ address: "Av. Paulista, 1578, Bela Vista, São Paulo - SP, 01310-200", ownerWhatsappNumber: "(21) 99822-3038" });
-    expect(
-      buildClinicUpdatesFromBriefing({
-        accountType: "STORE",
-        clinic: { address: "Rua X, 1", ownerWhatsappNumber: "(11) 90000-0000" },
-        address,
-        whatsappDisplay: "(21) 99822-3038",
+        whatsapps: ["(21) 99822-3038"],
       })
     ).toEqual({});
-    // Clínica: WhatsApp não vira número de transferência.
+    // Clínica: preenche o WhatsApp da clínica só se vazio; nunca a lista da Loja.
+    expect(buildClinicUpdatesFromBriefing({ accountType: "CLINIC", clinic: empty, address: null, whatsapps: ["(21) 99822-3038"] })).toEqual({
+      clientWhatsappNumber: "(21) 99822-3038",
+    });
     expect(
       buildClinicUpdatesFromBriefing({
         accountType: "CLINIC",
-        clinic: { address: null, ownerWhatsappNumber: null },
+        clinic: { ...empty, clientWhatsappNumber: "+55 11 90000-0000" },
         address: null,
-        whatsappDisplay: "(21) 99822-3038",
+        whatsapps: ["(21) 99822-3038"],
       })
     ).toEqual({});
   });

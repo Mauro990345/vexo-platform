@@ -5,6 +5,7 @@ import { requireInternalSession } from "@/lib/session";
 import { Tabs } from "@/components/Tabs";
 import { Button } from "@/components/Button";
 import { TemplateMessageField } from "@/components/TemplateMessageField";
+import { WhatsappNumberList } from "@/components/WhatsappNumberList";
 import {
   updateClinicSettings,
   updateClinicReminders,
@@ -41,6 +42,7 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
   });
   if (!clinic) notFound();
 
+  const isStore = clinic.accountType === "STORE";
   const firstReminderHours = clinic.reminderConfig?.hoursBefore?.[0] ?? 24;
   const secondReminderHours = clinic.reminderConfig?.hoursBefore?.[1] ?? 3;
 
@@ -67,7 +69,7 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
             content: (
               <section>
                 <p className="text-xs text-vexo-muted">
-                  Endereço, WhatsApp da clínica, lembretes de agendamento e status da clínica.
+                  Endereço, WhatsApp, lembretes de agendamento e status da conta.
                 </p>
 
                 <form
@@ -90,13 +92,14 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                     <p className="mt-1 text-caption text-vexo-muted">
                       Clínica tem agendamento. Loja é prospecção de venda sem agendamento (ex.:
                       móveis planejados, bike elétrica, iPhone) — a IA qualifica o lead e manda um
-                      aviso por WhatsApp pro número abaixo, com um resumo da conversa.
+                      aviso por WhatsApp pros números de quem recebe os orçamentos, com um resumo da
+                      conversa. Ao trocar o tipo, salve e confira o campo de WhatsApp que aparece.
                     </p>
                   </div>
 
                   <div>
                     <label className="mb-1 block text-xs text-vexo-muted" htmlFor="address">
-                      Endereço da clínica
+                      {isStore ? "Endereço da loja" : "Endereço da clínica"}
                     </label>
                     <input
                       id="address"
@@ -107,74 +110,47 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                     />
                     <p className="mt-1 text-caption text-vexo-muted">
                       É o que o lead lê na mensagem de endereço enviada no fim da confirmação do
-                      agendamento (Instagram). Também preenche a localização do evento no Google
-                      Calendar.
+                      agendamento. Os botões Google Maps e Waze são montados a partir dele (com o
+                      CEP, a busca fica mais precisa). Também preenche a localização do evento no
+                      Google Calendar.
                     </p>
                   </div>
 
-                  <div>
-                    <label className="mb-1 block text-xs text-vexo-muted" htmlFor="googleMapsUrl">
-                      Link do Google Maps
-                    </label>
-                    <input
-                      id="googleMapsUrl"
-                      name="googleMapsUrl"
-                      type="url"
-                      defaultValue={clinic.googleMapsUrl ?? ""}
-                      placeholder="https://maps.app.goo.gl/..."
-                      className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
-                    />
-                    <p className="mt-1 text-caption text-vexo-muted">
-                      Abra o local exato da clínica no Google Maps, toque em Compartilhar e cole o link
-                      aqui. Vai na mensagem como está; o link do Waze é gerado a partir dele.
-                    </p>
-                    {clinic.googleMapsUrl && (clinic.googleMapsLat == null || clinic.googleMapsLng == null) && (
-                      <p className="mt-1 text-caption text-vexo-warning">
-                        O link do Waze não foi gerado para esta conta: não deu para ler a localização
-                        deste link. A mensagem vai sem Waze. Tente o link do local copiado da barra de
-                        endereço do Maps no computador.
+                  {isStore ? (
+                    <div>
+                      <p className="mb-1 text-xs text-vexo-muted">WhatsApp de quem recebe os orçamentos</p>
+                      <WhatsappNumberList
+                        name="ownerWhatsappNumbers"
+                        initial={clinic.ownerWhatsappNumbers}
+                        placeholder="+55 11 99999-9999"
+                        inputClassName="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
+                      />
+                      <p className="mt-1 text-caption text-vexo-muted">
+                        Dono e/ou vendedores, até 3. Quando a IA qualifica um lead, todos os números
+                        preenchidos recebem o aviso com o resumo da conversa. Para parar de enviar a um
+                        número, apague o campo. Código do país (55) + DDD.
                       </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs text-vexo-muted" htmlFor="clientWhatsappNumber">
-                      WhatsApp da clínica
-                    </label>
-                    <input
-                      id="clientWhatsappNumber"
-                      name="clientWhatsappNumber"
-                      defaultValue={clinic.clientWhatsappNumber ?? ""}
-                      placeholder="+55 11 99999-9999"
-                      className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
-                    />
-                    <p className="mt-1 text-caption text-vexo-muted">
-                      Usado para enviar a confirmação de agendamento ao lead e é o número do link
-                      que o lead recebe quando pede para falar com a clínica. Inclua o código do
-                      país (55 para o Brasil) e o DDD; espaços, parênteses, traços ou "+" não
-                      atrapalham, são removidos automaticamente, mas os dígitos do 55+DDD precisam
-                      estar lá.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs text-vexo-muted" htmlFor="ownerWhatsappNumber">
-                      WhatsApp do dono/vendedor (só conta Loja)
-                    </label>
-                    <input
-                      id="ownerWhatsappNumber"
-                      name="ownerWhatsappNumber"
-                      defaultValue={clinic.ownerWhatsappNumber ?? ""}
-                      placeholder="+55 11 99999-9999"
-                      className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
-                    />
-                    <p className="mt-1 text-caption text-vexo-muted">
-                      Recebe o aviso automático quando a IA qualifica um lead, com um resumo das
-                      últimas mensagens — separado do WhatsApp da clínica acima (aquele só serve
-                      pra confirmação de agendamento/link direto ao lead). Mesmo formato: código do
-                      país (55) + DDD.
-                    </p>
-                  </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="mb-1 block text-xs text-vexo-muted" htmlFor="clientWhatsappNumber">
+                        WhatsApp da clínica
+                      </label>
+                      <input
+                        id="clientWhatsappNumber"
+                        name="clientWhatsappNumber"
+                        defaultValue={clinic.clientWhatsappNumber ?? ""}
+                        placeholder="+55 11 99999-9999"
+                        className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
+                      />
+                      <p className="mt-1 text-caption text-vexo-muted">
+                        Usado para enviar a confirmação de agendamento ao lead e é o número do link
+                        que o lead recebe quando pede para falar com a clínica. Inclua o código do
+                        país (55) e o DDD; espaços, parênteses, traços ou "+" são removidos
+                        automaticamente.
+                      </p>
+                    </div>
+                  )}
 
                   <div>
                     <label className="flex items-center gap-2 text-xs text-vexo-muted">

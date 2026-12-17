@@ -7,7 +7,7 @@ import {
   buildClinicUpdatesFromBriefing,
   getBriefingCopy,
   parseBriefingAddress,
-  parseBriefingWhatsapp,
+  parseBriefingWhatsapps,
   type BriefingAddressInput,
 } from "@/lib/briefing";
 
@@ -31,7 +31,7 @@ export type BriefingFormInput = {
   vexoGoalOther: string;
   averageTicket: string;
   address: BriefingAddressInput;
-  whatsapp: string;
+  whatsapps: string[];
 };
 
 // Upsert por clinicId (não por token/BriefingLink) — reenvio do mesmo
@@ -45,7 +45,7 @@ export async function submitBriefing(
     where: { token },
     select: {
       clinicId: true,
-      clinic: { select: { active: true, accountType: true, address: true, ownerWhatsappNumber: true } },
+      clinic: { select: { active: true, accountType: true, address: true, clientWhatsappNumber: true, ownerWhatsappNumbers: true } },
     },
   });
   if (!link || !link.clinic.active) {
@@ -69,7 +69,7 @@ export async function submitBriefing(
   }
   const addressResult = parseBriefingAddress(input.address, accountType === "CLINIC");
   if (!addressResult.ok) return { ok: false, error: addressResult.error };
-  const whatsappResult = parseBriefingWhatsapp(input.whatsapp);
+  const whatsappResult = parseBriefingWhatsapps(input.whatsapps, accountType);
   if (!whatsappResult.ok) return { ok: false, error: whatsappResult.error };
   const address = addressResult.address;
 
@@ -93,16 +93,16 @@ export async function submitBriefing(
     addressDistrict: address?.district ?? null,
     addressCity: address?.city ?? null,
     addressState: address?.state ?? null,
-    contactWhatsapp: whatsappResult.display,
+    contactWhatsapps: whatsappResult.numbers,
   };
 
-  // Endereço (cartão de Maps/Waze) e, na Loja, o WhatsApp de transferência
-  // vão também para a conta — só nos campos ainda vazios.
+  // Endereço e WhatsApp(s) vão também para a conta — só nos campos ainda
+  // vazios (ver buildClinicUpdatesFromBriefing).
   const clinicUpdates = buildClinicUpdatesFromBriefing({
     accountType,
-    clinic: { address: link.clinic.address, ownerWhatsappNumber: link.clinic.ownerWhatsappNumber },
+    clinic: link.clinic,
     address,
-    whatsappDisplay: whatsappResult.display,
+    whatsapps: whatsappResult.numbers,
   });
 
   await prisma.$transaction([

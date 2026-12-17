@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { AccountType, BriefingRevenueRange, BriefingVexoGoal } from "@prisma/client";
+import { WhatsappNumberList } from "@/components/WhatsappNumberList";
 import { submitBriefing, type BriefingFormInput } from "@/app/briefing/[token]/actions";
 import {
   BRAZIL_STATES,
@@ -27,7 +28,7 @@ type InitialBriefing = {
   vexoGoalOther: string;
   averageTicket: string;
   address: BriefingAddressInput;
-  whatsapp: string;
+  whatsapps: string[];
 } | null;
 
 const EMPTY_ADDRESS: BriefingAddressInput = {
@@ -84,7 +85,7 @@ export function BriefingForm({
   const [vexoGoalOther, setVexoGoalOther] = useState(initial?.vexoGoalOther ?? "");
   const [averageTicket, setAverageTicket] = useState(initial?.averageTicket ?? "");
   const [address, setAddress] = useState<BriefingAddressInput>(initial?.address ?? EMPTY_ADDRESS);
-  const [whatsapp, setWhatsapp] = useState(formatPhoneInput(initial?.whatsapp ?? ""));
+  const [whatsapps, setWhatsapps] = useState<string[]>((initial?.whatsapps ?? []).map(formatPhoneInput));
   const [zipStatus, setZipStatus] = useState<"idle" | "loading" | "notFound">("idle");
 
   function setAddressField(field: keyof BriefingAddressInput, value: string) {
@@ -144,7 +145,7 @@ export function BriefingForm({
         vexoGoalOther,
         averageTicket,
         address,
-        whatsapp,
+        whatsapps,
       };
       const result = await submitBriefing(token, input);
       if (!result.ok) {
@@ -375,16 +376,28 @@ export function BriefingForm({
       </fieldset>
 
       <Field label={copy.whatsapp}>
-        <input
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel-national"
-          value={whatsapp}
-          onChange={(e) => setWhatsapp(formatPhoneInput(e.target.value))}
-          placeholder="(11) 99999-9999"
-          required
-          className={inputClass}
-        />
+        {accountType === "STORE" ? (
+          <WhatsappNumberList
+            initial={whatsapps}
+            placeholder="(11) 99999-9999"
+            inputClassName={inputClass}
+            format={formatPhoneInput}
+            onChange={setWhatsapps}
+            addLabel="Adicionar outro número"
+            requireFirst
+          />
+        ) : (
+          <input
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel-national"
+            value={whatsapps[0] ?? ""}
+            onChange={(e) => setWhatsapps([formatPhoneInput(e.target.value)])}
+            placeholder="(11) 99999-9999"
+            required
+            className={inputClass}
+          />
+        )}
       </Field>
 
       {error && (
