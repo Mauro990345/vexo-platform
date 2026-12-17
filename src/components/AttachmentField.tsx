@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { FileInput } from "@/components/FileInput";
 
 // input[type=file] é sempre não-controlado — o navegador nunca deixa
 // setar seu .value via React, só limpar via ref. Sem isso, dois problemas
@@ -27,10 +28,9 @@ export function AttachmentField({
 
   return (
     <div>
-      <input
+      <FileInput
         ref={inputRef}
         name={name}
-        type="file"
         accept="image/*,video/*"
         onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
         className="block w-full text-xs text-vexo-muted file:mr-2 file:rounded-lg file:border file:border-vexo-border file:bg-vexo-bg file:px-2.5 file:py-1.5 file:text-xs file:text-vexo-fg hover:file:border-vexo-accent"

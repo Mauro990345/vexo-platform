@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
+import { FileInput } from "@/components/FileInput";
 
 // Vídeo + frase de apresentação da sequência de confirmação de presença
 // (ver DESIGN.md e fireAttendanceConfirmationSequence/
@@ -99,10 +100,9 @@ export function AttendanceVideoSettings({
           </div>
         )}
         <input type="hidden" name="currentConfirmationVideoUrl" value={currentVideoUrl ?? ""} />
-        <input
+        <FileInput
           id="confirmationVideoFile"
           name="confirmationVideoFile"
-          type="file"
           accept="video/*"
           onChange={handleFileChange}
           className="block w-full text-xs text-vexo-muted file:mr-2 file:rounded-lg file:border file:border-vexo-border file:bg-vexo-bg file:px-2.5 file:py-1.5 file:text-xs file:text-vexo-fg hover:file:border-vexo-accent"

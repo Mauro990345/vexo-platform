@@ -1,9 +1,19 @@
-import { describe, it, expect, afterEach } from "vitest";
-import path from "path";
-import { readFile, rm } from "fs/promises";
+import { describe, it, expect, afterEach, vi } from "vitest";
+
+// Banco em memória: uploads.ts grava em UploadedFile (Postgres).
+const files = vi.hoisted(() => new Map<string, { size: number; data: Buffer }>());
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    uploadedFile: {
+      create: async ({ data }: { data: { path: string; size: number; data: Buffer } }) => files.set(data.path, data),
+      deleteMany: async ({ where }: { where: { path: string } }) => ({ count: Number(files.delete(where.path)) }),
+    },
+  },
+}));
+
 import { saveUploadedAudioAttachment, deleteUploadedAttachment } from "./uploads";
 
-// saveUploadedAudioAttachment grava de verdade em disco (mesmo mecanismo de
+// saveUploadedAudioAttachment grava no banco (mockado abaixo) (mesmo mecanismo de
 // saveUploadedAttachment, usado pelo vídeo de confirmação/fotos de
 // resultado) — testado aqui como integração leve, num subdiretório próprio
 // de teste, sempre limpo depois (afterEach). Validação por EXTENSÃO, não
@@ -21,7 +31,6 @@ afterEach(async () => {
   for (const url of writtenUrls.splice(0)) {
     await deleteUploadedAttachment(url);
   }
-  await rm(path.join(process.cwd(), "uploads", TEST_SUBDIR), { recursive: true, force: true }).catch(() => {});
 });
 
 describe("saveUploadedAudioAttachment", () => {
@@ -55,8 +64,7 @@ describe("saveUploadedAudioAttachment", () => {
 
     expect(url).toMatch(new RegExp(`^/uploads/${TEST_SUBDIR}/[^/]+\\.${extension.toLowerCase()}$`));
 
-    const written = await readFile(path.join(process.cwd(), url));
-    expect(written.length).toBe(2048);
+    expect(files.get(url.replace("/uploads/", ""))?.size).toBe(2048);
   });
 
   it("nomes de arquivo sem extensão nenhuma são rejeitados", async () => {
@@ -69,12 +77,12 @@ describe("saveUploadedAudioAttachment", () => {
 describe("deleteUploadedAttachment — reaproveitado pelo áudio do orçamento", () => {
   it("remove um arquivo de áudio salvo por saveUploadedAudioAttachment", async () => {
     const url = await saveUploadedAudioAttachment(fakeFile("gravacao.wav", 512), TEST_SUBDIR);
-    const fullPath = path.join(process.cwd(), url);
-    await expect(readFile(fullPath)).resolves.toBeDefined();
+    const key = url.replace("/uploads/", "");
+    expect(files.has(key)).toBe(true);
 
     await deleteUploadedAttachment(url);
 
-    await expect(readFile(fullPath)).rejects.toThrow();
+    expect(files.has(key)).toBe(false);
   });
 
   it("URL null/externa não causa erro (no-op)", async () => {

@@ -186,6 +186,11 @@ nenhuma tela consumindo (chegam na Etapa 3, começando pela Automações):
   dividida por linha) e `highlight` (tom de destaque customizável, `painel.highlight`) na Etapa 4,
   ao se tornar o card de métrica do Painel — `PanelMetricCard.tsx` (antigo) foi removido.
 
+- `FileInput` (`src/components/FileInput.tsx`) — `<input type="file">` dos uploads do CRM (vídeo de
+  confirmação, anexo do follow-up, áudio do orçamento, foto de resultado). Arquivo acima de 25MB é
+  barrado no navegador com o aviso nativo do campo ("o limite é 25MB"), sem estilo próprio — antes o
+  envio estourava o limite do servidor e caía na tela genérica de erro.
+
 ## Painel do cliente (Etapa 4 da migração — reorganização, ver docs/design-audit.md)
 Desktop: cabeçalho enxuto (nome da clínica + ícones de integração + seletor de Período, sem
 repetir "Painel" — já dito pela aba quando ela existe); faixa fina de 4 métricas (`MetricCard`
