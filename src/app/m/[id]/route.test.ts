@@ -19,27 +19,31 @@ describe("GET /m/[id] e /w/[id]", () => {
 
   it("/m redireciona pro link do Google Maps salvo na conta", async () => {
     const { GET } = await import("./route");
-    findUniqueMock.mockResolvedValue({ googleMapsUrl: "https://maps.app.goo.gl/AbC123" });
+    findUniqueMock.mockResolvedValue({ address: "Rua A, 1", googleMapsUrl: "https://maps.app.goo.gl/AbC123", googleMapsLat: null, googleMapsLng: null });
     const res = await GET(new NextRequest("http://localhost/m/c1"), { params: { id: "c1" } });
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://maps.app.goo.gl/AbC123");
   });
 
-  it("/m sem link (ou link que não é do Google Maps): vai pro login, nunca pra outro site", async () => {
+  it("/m sem link salvo (ou link que não é do Google Maps): busca pelo endereço; sem endereço vai pro login", async () => {
     const { GET } = await import("./route");
-    findUniqueMock.mockResolvedValue({ googleMapsUrl: "https://site-malicioso.com" });
+    findUniqueMock.mockResolvedValue({ address: "Rua A, 1", googleMapsUrl: "https://site-malicioso.com", googleMapsLat: null, googleMapsLng: null });
     const res = await GET(new NextRequest("http://localhost/m/c1"), { params: { id: "c1" } });
-    expect(res.headers.get("location")).toBe(`${APP_URL}/login`);
+    expect(res.headers.get("location")).toBe("https://www.google.com/maps/search/?api=1&query=Rua%20A%2C%201");
+
+    findUniqueMock.mockResolvedValue({ address: null, googleMapsUrl: null, googleMapsLat: null, googleMapsLng: null });
+    const res2 = await GET(new NextRequest("http://localhost/m/c1"), { params: { id: "c1" } });
+    expect(res2.headers.get("location")).toBe(`${APP_URL}/login`);
   });
 
-  it("/w redireciona pro Waze das coordenadas; sem coordenadas vai pro login", async () => {
+  it("/w: Waze pelas coordenadas salvas; sem coordenadas, pela busca do endereço", async () => {
     const { GET } = await import("../../w/[id]/route");
-    findUniqueMock.mockResolvedValue({ googleMapsLat: -23.561414, googleMapsLng: -46.655881 });
+    findUniqueMock.mockResolvedValue({ address: "Rua A, 1", googleMapsUrl: null, googleMapsLat: -23.561414, googleMapsLng: -46.655881 });
     const res = await GET(new NextRequest("http://localhost/w/c1"), { params: { id: "c1" } });
     expect(res.headers.get("location")).toBe("https://waze.com/ul?ll=-23.561414,-46.655881&navigate=yes");
 
-    findUniqueMock.mockResolvedValue({ googleMapsLat: null, googleMapsLng: null });
+    findUniqueMock.mockResolvedValue({ address: "Rua A, 1", googleMapsUrl: null, googleMapsLat: null, googleMapsLng: null });
     const res2 = await GET(new NextRequest("http://localhost/w/c1"), { params: { id: "c1" } });
-    expect(res2.headers.get("location")).toBe(`${APP_URL}/login`);
+    expect(res2.headers.get("location")).toBe("https://waze.com/ul?q=Rua%20A%2C%201&navigate=yes");
   });
 });

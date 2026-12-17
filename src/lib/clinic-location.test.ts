@@ -7,9 +7,8 @@ import {
   decodeAddressCard,
   buildWazeUrl,
   claimAddressMessage,
-  extractCoordinatesFromMapsUrl,
   isGoogleMapsUrl,
-  resolveGoogleMapsCoordinates,
+  clinicMapLinks,
 } from "./clinic-location";
 
 describe("isGoogleMapsUrl", () => {
@@ -35,102 +34,6 @@ describe("isGoogleMapsUrl", () => {
     "",
   ])("recusa %s", (url) => {
     expect(isGoogleMapsUrl(url)).toBe(false);
-  });
-});
-
-describe("extractCoordinatesFromMapsUrl", () => {
-  it("prefere o pino exato (!3d/!4d) ao centro do mapa (@)", () => {
-    const url =
-      "https://www.google.com/maps/place/MASP/@-23.5610000,-46.6580000,17z/data=!3m1!4b1!4m6!3m5!1s0x94ce59c8da0aa315:0xd59f9431f2c9776a!8m2!3d-23.5614143!4d-46.6558819!16zL20vMDJ4bTRm";
-    expect(extractCoordinatesFromMapsUrl(url)).toEqual({ lat: -23.5614143, lng: -46.6558819 });
-  });
-
-  it("lê coordenadas de query/q/ll", () => {
-    expect(extractCoordinatesFromMapsUrl("https://www.google.com/maps/search/?api=1&query=-23.561414,-46.655881")).toEqual({
-      lat: -23.561414,
-      lng: -46.655881,
-    });
-    expect(extractCoordinatesFromMapsUrl("https://maps.google.com/?q=-22.9,-43.2")).toEqual({ lat: -22.9, lng: -43.2 });
-    expect(extractCoordinatesFromMapsUrl("https://maps.google.com/?ll=-22.9,-43.2&z=15")).toEqual({ lat: -22.9, lng: -43.2 });
-  });
-
-  it("lê coordenadas no caminho (/maps/place/lat,lng)", () => {
-    expect(extractCoordinatesFromMapsUrl("https://www.google.com/maps/place/-23.5,-46.6")).toEqual({ lat: -23.5, lng: -46.6 });
-  });
-
-  it("aceita @ só em /maps/place/ (fora disso é só onde o mapa estava)", () => {
-    expect(extractCoordinatesFromMapsUrl("https://www.google.com/maps/place/Clinica+X/@-23.5,-46.6,17z")).toEqual({
-      lat: -23.5,
-      lng: -46.6,
-    });
-    expect(extractCoordinatesFromMapsUrl("https://www.google.com/maps/@-23.5,-46.6,15z")).toBeNull();
-  });
-
-  it("link só com nome do lugar ou link curto: null (precisa seguir o redirecionamento)", () => {
-    expect(extractCoordinatesFromMapsUrl("https://www.google.com/maps?q=Clinica+Bela&ftid=0x94ce:0x1")).toBeNull();
-    expect(extractCoordinatesFromMapsUrl("https://maps.app.goo.gl/AbC123")).toBeNull();
-  });
-
-  it("recusa coordenadas fora do intervalo ou 0,0", () => {
-    expect(extractCoordinatesFromMapsUrl("https://maps.google.com/?q=123,45")).toBeNull();
-    expect(extractCoordinatesFromMapsUrl("https://maps.google.com/?q=0,0")).toBeNull();
-  });
-});
-
-function redirect(location: string) {
-  return new Response(null, { status: 302, headers: { location } });
-}
-
-describe("resolveGoogleMapsCoordinates", () => {
-  it("segue o redirecionamento do link curto até achar o pino", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(redirect("https://www.google.com/maps/place/MASP/data=!4m2!3m1!1s0x0:0x1?entry=tts"))
-      .mockResolvedValueOnce(redirect("https://www.google.com/maps/place/MASP/@-23.56,-46.65,17z/data=!8m2!3d-23.5614143!4d-46.6558819"));
-    const coords = await resolveGoogleMapsCoordinates("https://maps.app.goo.gl/AbC123", fetchMock);
-    expect(coords).toEqual({ lat: -23.5614143, lng: -46.6558819 });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ redirect: "manual" });
-  });
-
-  it("passa pela página de consentimento do Google (parâmetro continue)", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        redirect(
-          "https://consent.google.com/m?continue=" +
-            encodeURIComponent("https://www.google.com/maps/place/X/data=!3d-22.9!4d-43.2")
-        )
-      );
-    expect(await resolveGoogleMapsCoordinates("https://maps.app.goo.gl/Z", fetchMock)).toEqual({ lat: -22.9, lng: -43.2 });
-  });
-
-  it("página final sem coordenadas na URL: procura o pino no HTML", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(redirect("https://www.google.com/maps?q=Clinica+Bela&ftid=0x1:0x2"))
-      .mockResolvedValueOnce(new Response('<html>...data=!3d-19.9191!4d-43.9386...</html>', { status: 200 }));
-    expect(await resolveGoogleMapsCoordinates("https://maps.app.goo.gl/Y", fetchMock)).toEqual({ lat: -19.9191, lng: -43.9386 });
-  });
-
-  it("sem coordenadas em lugar nenhum, erro de rede ou HTTP de erro: null, sem lançar", async () => {
-    const noPin = vi.fn().mockResolvedValueOnce(new Response("<html>nada</html>", { status: 200 }));
-    expect(await resolveGoogleMapsCoordinates("https://maps.app.goo.gl/W", noPin)).toBeNull();
-
-    const network = vi.fn().mockRejectedValue(new Error("timeout"));
-    expect(await resolveGoogleMapsCoordinates("https://maps.app.goo.gl/W", network)).toBeNull();
-
-    const notFound = vi.fn().mockResolvedValueOnce(new Response("", { status: 404 }));
-    expect(await resolveGoogleMapsCoordinates("https://maps.app.goo.gl/W", notFound)).toBeNull();
-  });
-
-  it("link longo que já tem coordenadas: não faz chamada nenhuma", async () => {
-    const fetchMock = vi.fn();
-    expect(await resolveGoogleMapsCoordinates("https://maps.google.com/?q=-22.9,-43.2", fetchMock)).toEqual({
-      lat: -22.9,
-      lng: -43.2,
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
@@ -170,19 +73,24 @@ describe("mensagem", () => {
     ).toBe("📍 Rua A, 1\nGoogle Maps: https://maps.app.goo.gl/x\nWaze: https://waze.com/ul?ll=-23.5,-46.6&navigate=yes");
   });
 
-  it("sem coordenadas: endereço + Maps, sem Waze", () => {
+  it("sem link nem coordenadas: Maps e Waze pela busca do endereço (com CEP)", () => {
     expect(
       buildClinicAddressMessage(
-        { id: "c", address: "Rua A, 1", googleMapsUrl: "https://maps.app.goo.gl/x", googleMapsLat: null, googleMapsLng: null },
-        "https://vexoia.com.br"
+        { id: "c", address: "Rua A, 1, Centro, Niterói - RJ, 24020-000", googleMapsUrl: null, googleMapsLat: null, googleMapsLng: null },
+        ""
       )
-    ).toBe("📍 Rua A, 1\nGoogle Maps: https://vexoia.com.br/m/c");
+    ).toBe(
+      "📍 Rua A, 1, Centro, Niterói - RJ, 24020-000\n" +
+        "Google Maps: https://www.google.com/maps/search/?api=1&query=Rua%20A%2C%201%2C%20Centro%2C%20Niter%C3%B3i%20-%20RJ%2C%2024020-000\n" +
+        "Waze: https://waze.com/ul?q=Rua%20A%2C%201%2C%20Centro%2C%20Niter%C3%B3i%20-%20RJ%2C%2024020-000&navigate=yes"
+    );
   });
 
-  it("sem link: só o endereço; sem endereço: nada (mesmo com link)", () => {
-    expect(buildClinicAddressMessage({ id: "c", address: "Rua A, 1", googleMapsUrl: null, googleMapsLat: null, googleMapsLng: null })).toBe(
-      "📍 Rua A, 1"
-    );
+  it("link salvo sem coordenadas: Maps pelo link, Waze pela busca; sem endereço: nada", () => {
+    expect(clinicMapLinks({ address: "Rua A, 1", googleMapsUrl: "https://maps.app.goo.gl/x", googleMapsLat: null, googleMapsLng: null })).toEqual({
+      maps: "https://maps.app.goo.gl/x",
+      waze: "https://waze.com/ul?q=Rua%20A%2C%201&navigate=yes",
+    });
     expect(
       buildClinicAddressMessage({ id: "c", address: " ", googleMapsUrl: "https://maps.app.goo.gl/x", googleMapsLat: 1, googleMapsLng: 1 })
     ).toBeNull();
@@ -221,9 +129,12 @@ describe("cartão do endereço (Instagram)", () => {
     expect((subtitle ?? "").length).toBeLessThanOrEqual(80);
   });
 
-  it("sem coordenadas: só o botão do Maps; sem link ou sem endereço: sem cartão", () => {
-    expect(buildClinicAddressCard({ ...base, address: "Rua A, 1", googleMapsLat: null, googleMapsLng: null })!.buttons).toHaveLength(1);
-    expect(buildClinicAddressCard({ ...base, address: "Rua A, 1", googleMapsUrl: null })).toBeNull();
+  it("sem link salvo: cartão com os dois botões pela busca do endereço; sem endereço: sem cartão", () => {
+    const card = buildClinicAddressCard({ id: "c", address: "Rua A, 1", googleMapsUrl: null, googleMapsLat: null, googleMapsLng: null })!;
+    expect(card.buttons).toEqual([
+      { title: "Abrir no Google Maps", url: "https://www.google.com/maps/search/?api=1&query=Rua%20A%2C%201" },
+      { title: "Abrir no Waze", url: "https://waze.com/ul?q=Rua%20A%2C%201&navigate=yes" },
+    ]);
     expect(buildClinicAddressCard({ ...base, address: null })).toBeNull();
   });
 

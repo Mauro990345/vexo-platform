@@ -135,6 +135,7 @@ import {
   ADDRESS_AFTER_BOOKING_MAX_AGE_MS,
   findReschedulableAppointment,
   buildWhatsappClinicLocation,
+  resolveOwnerAlertNumbers,
   buildLeadWhatsappInstruction,
   logAgendaCheck,
   checkPendingAttendanceReply,
@@ -1656,7 +1657,7 @@ describe("processSellerTransferTimeouts", () => {
     clinicFindUniqueMock.mockResolvedValue({
       id: "clinic-1",
       whatsappInstanceName: "clinica-demo",
-      ownerWhatsappNumber: "+55 11 99999-8888",
+      ownerWhatsappNumbers: ["+55 11 99999-8888"],
     });
     leadFindUniqueMock.mockResolvedValue({ name: "Maria", phone: null, igUsername: "maria.ig" });
     messageFindManyMock.mockResolvedValue([
@@ -1684,9 +1685,31 @@ describe("processSellerTransferTimeouts", () => {
     });
   });
 
+  it("vários números: avisa todos ao mesmo tempo, sem repetir número; falha de um não impede os outros", async () => {
+    conversationFindManyMock.mockResolvedValue([{ id: "conv-1", clinicId: "clinic-1", leadId: "lead-1" }]);
+    clinicFindUniqueMock.mockResolvedValue({
+      id: "clinic-1",
+      whatsappInstanceName: "loja-demo",
+      ownerWhatsappNumbers: ["(11) 99999-8888", "+55 11 99999-8888", "(21) 99822-3038", "(31) 3333-4444"],
+    });
+    leadFindUniqueMock.mockResolvedValue({ name: "Maria", phone: null, igUsername: "maria.ig" });
+    messageFindManyMock.mockResolvedValue([]);
+    sendWhatsappMessageMock.mockImplementation((_i: string, to: string) =>
+      to === "5511999998888" ? Promise.reject(new Error("instância caiu")) : Promise.resolve()
+    );
+
+    await processSellerTransferTimeouts();
+
+    expect(sendWhatsappMessageMock.mock.calls.map((c) => c[1])).toEqual(["5511999998888", "5521998223038", "553133334444"]);
+    expect(conversationUpdateMock).toHaveBeenCalledWith({
+      where: { id: "conv-1" },
+      data: { qualifiedLeadAlertSentAt: expect.any(Date) },
+    });
+  });
+
   it("sem instância WhatsApp/número do dono configurado: não envia o WhatsApp, mas ainda escalona pra NEEDS_HUMAN (mesmo padrão do caminho de pedido explícito — o card 'Humano' no CRM não depende do aviso automático)", async () => {
     conversationFindManyMock.mockResolvedValue([{ id: "conv-1", clinicId: "clinic-1", leadId: "lead-1" }]);
-    clinicFindUniqueMock.mockResolvedValue({ id: "clinic-1", whatsappInstanceName: null, ownerWhatsappNumber: null });
+    clinicFindUniqueMock.mockResolvedValue({ id: "clinic-1", whatsappInstanceName: null, ownerWhatsappNumbers: [] });
     leadFindUniqueMock.mockResolvedValue({ name: "Maria", phone: null, igUsername: "maria.ig" });
     messageFindManyMock.mockResolvedValue([]);
 
@@ -1712,7 +1735,7 @@ describe("processSellerTransferTimeouts", () => {
     clinicFindUniqueMock.mockImplementation(({ where }: { where: { id: string } }) =>
       where.id === "clinic-bad"
         ? Promise.reject(new Error("falha de banco simulada"))
-        : Promise.resolve({ id: "clinic-good", whatsappInstanceName: "loja-demo", ownerWhatsappNumber: "+5511999998888" })
+        : Promise.resolve({ id: "clinic-good", whatsappInstanceName: "loja-demo", ownerWhatsappNumbers: ["+5511999998888"] })
     );
     leadFindUniqueMock.mockResolvedValue({ name: "João", phone: null, igUsername: "joao.ig" });
     messageFindManyMock.mockResolvedValue([]);
@@ -2085,16 +2108,30 @@ describe("buildWhatsappClinicLocation", () => {
     googleMapsLng: -46.655881,
   };
 
-  it("pino com as coordenadas do link, nome e endereço da clínica; texto curto como plano B", () => {
+  it("com coordenadas salvas: pino com nome e endereço; texto com Maps e Waze como plano B", () => {
     expect(buildWhatsappClinicLocation(clinic)).toEqual({
       location: { latitude: -23.561414, longitude: -46.655881, name: "Clínica Demo VEXO", address: clinic.address },
-      fallbackText: `📍 ${clinic.address}\nGoogle Maps: https://maps.app.goo.gl/x`,
+      text:
+        `📍 ${clinic.address}\nGoogle Maps: https://maps.app.goo.gl/x\n` +
+        "Waze: https://waze.com/ul?ll=-23.561414,-46.655881&navigate=yes",
     });
   });
 
-  it("sem coordenadas ou sem endereço: nada (a confirmação já leva o endereço)", () => {
-    expect(buildWhatsappClinicLocation({ ...clinic, googleMapsLat: null })).toBeNull();
+  it("sem coordenadas: sem pino, só o texto com os links de busca; sem endereço: nada", () => {
+    const r = buildWhatsappClinicLocation({ ...clinic, googleMapsUrl: null, googleMapsLat: null, googleMapsLng: null })!;
+    expect(r.location).toBeNull();
+    expect(r.text).toContain("Google Maps: https://www.google.com/maps/search/?api=1&query=Av.%20Paulista");
+    expect(r.text).toContain("Waze: https://waze.com/ul?q=Av.%20Paulista");
     expect(buildWhatsappClinicLocation({ ...clinic, address: " " })).toBeNull();
+  });
+});
+
+describe("resolveOwnerAlertNumbers", () => {
+  it("só números válidos, sem repetir o mesmo número escrito de outro jeito", () => {
+    expect(resolveOwnerAlertNumbers(["(21) 99822-3038", "+55 21 99822-3038", "", "123", "11 3333-4444"])).toEqual([
+      "5521998223038",
+      "551133334444",
+    ]);
   });
 });
 

@@ -77,7 +77,7 @@ export default async function BriefingPage({ params }: { params: { token: string
           city: existingRow.addressCity ?? "",
           state: existingRow.addressState ?? "",
         },
-        whatsapp: existingRow.contactWhatsapp ?? "",
+        whatsapps: existingRow.contactWhatsapps,
       }
     : null;
   const accountType = link.clinic.accountType;

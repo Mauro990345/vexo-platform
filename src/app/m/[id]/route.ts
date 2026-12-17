@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { isGoogleMapsUrl } from "@/lib/clinic-location";
+import { clinicMapLinks } from "@/lib/clinic-location";
 
 export const dynamic = "force-dynamic";
 
@@ -8,8 +8,11 @@ export const dynamic = "force-dynamic";
 // endereço no Instagram). Mesmo padrão de /c/[id].
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const appUrl = process.env.APP_URL ?? "";
-  const clinic = await prisma.clinic.findUnique({ where: { id: params.id }, select: { googleMapsUrl: true } });
-  const mapsUrl = clinic?.googleMapsUrl?.trim();
-  if (!mapsUrl || !isGoogleMapsUrl(mapsUrl)) return NextResponse.redirect(`${appUrl}/login`, 302);
-  return NextResponse.redirect(mapsUrl, 302);
+  const clinic = await prisma.clinic.findUnique({
+    where: { id: params.id },
+    select: { address: true, googleMapsUrl: true, googleMapsLat: true, googleMapsLng: true },
+  });
+  const links = clinic ? clinicMapLinks(clinic) : null;
+  if (!links) return NextResponse.redirect(`${appUrl}/login`, 302);
+  return NextResponse.redirect(links.maps, 302);
 }

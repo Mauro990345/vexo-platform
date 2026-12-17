@@ -25,8 +25,7 @@ import {
   type EmbeddedSignupResult,
 } from "@/lib/whatsapp-cloud";
 import { saveUploadedAttachment, deleteUploadedAttachment, saveUploadedAudioAttachment } from "@/lib/uploads";
-import { validateBrazilianPhone } from "@/lib/whatsapp";
-import { isGoogleMapsUrl, resolveGoogleMapsCoordinates } from "@/lib/clinic-location";
+import { parseWhatsappNumberList, validateBrazilianPhone } from "@/lib/whatsapp";
 import {
   isValidReturnPeriodDays,
   toggleReactivationCardSent,
@@ -305,53 +304,25 @@ export async function updateClinicSettings(clinicId: string, formData: FormData)
 
   const address = String(formData.get("address") ?? "").trim() || null;
 
-  // Link do Google Maps (ver clinic-location.ts) — só links do Google Maps.
-  // Coordenadas extraídas aqui, uma vez, só quando o link muda (ou ainda
-  // não tinham saído) — nunca na hora do envio. Falhar a extração NÃO
-  // impede salvar: a mensagem sai sem Waze e a tela mostra o aviso.
-  const googleMapsUrl = String(formData.get("googleMapsUrl") ?? "").trim() || null;
-  if (googleMapsUrl && !isGoogleMapsUrl(googleMapsUrl)) {
-    throw new Error(
-      "Link do Google Maps inválido: cole um link do Google Maps (google.com/maps, maps.app.goo.gl ou goo.gl/maps)."
-    );
-  }
-  const currentLocation = await prisma.clinic.findUnique({
-    where: { id: clinicId },
-    select: { googleMapsUrl: true, googleMapsLat: true, googleMapsLng: true },
-  });
-  let googleMapsLat: number | null = null;
-  let googleMapsLng: number | null = null;
-  if (googleMapsUrl) {
-    const unchanged =
-      currentLocation?.googleMapsUrl === googleMapsUrl &&
-      currentLocation.googleMapsLat != null &&
-      currentLocation.googleMapsLng != null;
-    if (unchanged) {
-      googleMapsLat = currentLocation.googleMapsLat;
-      googleMapsLng = currentLocation.googleMapsLng;
-    } else {
-      const coords = await resolveGoogleMapsCoordinates(googleMapsUrl);
-      googleMapsLat = coords?.lat ?? null;
-      googleMapsLng = coords?.lng ?? null;
-    }
-  }
+  // "Link do Google Maps" saiu da tela: os botões Maps/Waze são montados
+  // pelo endereço (ver clinic-location.ts). googleMapsUrl/Lat/Lng já salvos
+  // não são lidos nem apagados aqui — contas antigas continuam usando.
 
-  const clientWhatsappNumberRaw = String(formData.get("clientWhatsappNumber") ?? "").trim() || null;
-  // Mesma validação de Lead.phone (ver saveLeadPhone, conversation-pipeline.ts)
-  // — regra de produto: este é o ÚNICO uso de WhatsApp que resta (confirmação
-  // de agendamento ao lead + o link wa.me mandado quando ele pede pra falar
-  // com a clínica, ver clinicContactContext/maybeSendWhatsappConfirmation),
-  // então um DDD faltando aqui quebraria algo que o lead vê de verdade. Só
-  // valida o que está sendo gravado AGORA (vazio continua permitido, limpa
-  // o campo); não reescreve nem apaga nada que já estava salvo — isso só
-  // acontece se a própria clínica resubmeter o formulário.
-  if (clientWhatsappNumberRaw) {
-    const validation = validateBrazilianPhone(clientWhatsappNumberRaw);
-    if (!validation.valid) {
-      throw new Error(`WhatsApp da clínica: ${validation.reason}`);
+  // Só um dos dois campos de WhatsApp aparece na tela, conforme o tipo da
+  // conta — o que não veio no formulário não é tocado (não apaga o valor
+  // salvo do outro tipo).
+  let clientWhatsappNumber: string | null | undefined;
+  if (formData.has("clientWhatsappNumber")) {
+    // Mesma validação de Lead.phone (ver saveLeadPhone) — usado na
+    // confirmação de agendamento e no link wa.me ao lead. Vazio limpa.
+    clientWhatsappNumber = String(formData.get("clientWhatsappNumber") ?? "").trim() || null;
+    if (clientWhatsappNumber) {
+      const validation = validateBrazilianPhone(clientWhatsappNumber);
+      if (!validation.valid) {
+        throw new Error(`WhatsApp da clínica: ${validation.reason}`);
+      }
     }
   }
-  const clientWhatsappNumber = clientWhatsappNumberRaw;
 
   // Tipo de conta (ver AccountType no schema) — editável aqui também (não
   // só na criação), porque é razoável decidir/corrigir depois de já ter
@@ -359,19 +330,14 @@ export async function updateClinicSettings(clinicId: string, formData: FormData)
   // valor diferente de "STORE" cai em CLINIC.
   const accountType = String(formData.get("accountType") ?? "").trim() === "STORE" ? "STORE" : "CLINIC";
 
-  // WhatsApp do dono/vendedor — só usado por contas STORE (ver
-  // Clinic.ownerWhatsappNumber, formatQualifiedLeadAlert,
-  // conversation-pipeline.ts), mas o campo em si pode ficar salvo mesmo
-  // numa conta CLINIC (nunca lido nesse caso) — não precisa apagar se
-  // alguém mudar o tipo de conta de volta pra CLINIC depois.
-  const ownerWhatsappNumberRaw = String(formData.get("ownerWhatsappNumber") ?? "").trim() || null;
-  if (ownerWhatsappNumberRaw) {
-    const validation = validateBrazilianPhone(ownerWhatsappNumberRaw);
-    if (!validation.valid) {
-      throw new Error(`WhatsApp do dono/vendedor: ${validation.reason}`);
-    }
+  // Quem recebe o aviso do orçamento (contas Loja, até 3). Campo em branco
+  // não recebe; mesmo número repetido conta uma vez.
+  let ownerWhatsappNumbers: string[] | undefined;
+  if (formData.has("ownerWhatsappNumbers")) {
+    const parsed = parseWhatsappNumberList(formData.getAll("ownerWhatsappNumbers").map(String));
+    if (!parsed.ok) throw new Error(`WhatsApp de quem recebe os orçamentos: ${parsed.error}`);
+    ownerWhatsappNumbers = parsed.numbers;
   }
-  const ownerWhatsappNumber = ownerWhatsappNumberRaw;
   // notifyWhatsappNumber/notifyWhatsappEnabled/remindersWhatsappEnabled:
   // campos e interruptores REMOVIDOS da tela (regra de produto: o WhatsApp
   // da clínica serve só pra confirmação de agendamento, nada mais sai por
@@ -396,14 +362,11 @@ export async function updateClinicSettings(clinicId: string, formData: FormData)
     where: { id: clinicId },
     data: {
       address,
-      googleMapsUrl,
-      googleMapsLat,
-      googleMapsLng,
-      clientWhatsappNumber,
+      ...(clientWhatsappNumber !== undefined ? { clientWhatsappNumber } : {}),
       active,
       fullFaceBonusEnabled,
       accountType,
-      ownerWhatsappNumber,
+      ...(ownerWhatsappNumbers ? { ownerWhatsappNumbers } : {}),
     },
   });
 
