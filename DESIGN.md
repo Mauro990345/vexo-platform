@@ -1881,6 +1881,29 @@ como UM número só, alinhado ao topo do bloco.
   explicitamente nos três (antes "nunca à mão" bastava por serem só dois; com o espelho precisando
   bater exatamente, ficou mais seguro fixar o mesmo valor nos três do que confiar em herança).
 
+## Agente de IA — aba "Prompt de conversação da IA" compacta
+
+Pedido: a aba ficava longa demais, com muita rolagem. Só visual — nenhum campo removido, nenhum
+comportamento mudado.
+
+- **Prompt com altura fixa de 15 linhas** (`PromptTextarea`, `rows={15}`, `resize-none`, era 28 +
+  alça): rolagem só dentro da caixa; numeração e "Copiar com números" iguais.
+- **Configurações auxiliares em uma linha por item** (`auxRowClasses.ts`, usado pela página e por
+  `AttendanceVideoSettings`): rótulo curto (Vídeo de confirmação, Frase do vídeo, Cafezinho,
+  Mensagem final) numa coluna de `w-40` + campo + caixa "Enviar" lado a lado. No celular o rótulo
+  sobe e campo + "Enviar" continuam lado a lado. O áudio do orçamento (conta Loja) segue o mesmo
+  padrão.
+- **Textos de ajuda longos viram `HelpTip`** (`src/components/HelpTip.tsx`): ícone "?" redondo de
+  16px; abre ao passar o mouse ou ao tocar. O balão abre ACIMA da linha (abaixo, o da última
+  ficava atrás do rodapé fixo), com a largura da linha (`relative` nela) — nunca estoura a tela.
+  Fechado é `hidden`, não `invisible`, pra não contar na largura da página.
+- **"Salvar configuração" em rodapé fixo** (`sticky bottom-0` dentro do form, borda em cima, botão à
+  direita): sempre à vista enquanto o formulário está na tela.
+- **Espaçamento menor**: a frase de introdução da aba virou "?" ao lado do rótulo do prompt;
+  `space-y-3` no form (era 4), `p-block` (14px), divisórias com `pt-3`.
+- Validado em `agente-ia/page.layout.test.ts` (360/390/414/1366px): sem rolagem horizontal mesmo
+  com todos os balões abertos, prompt abaixo de 300px de altura e "Salvar" visível sem rolar.
+
 ## Menu global (`AppShell`) — item "Status" + badge de contagem
 
 Problema real: `/crm/dispatch-status` (diagnóstico de mensagens presas/falhadas, ver seção

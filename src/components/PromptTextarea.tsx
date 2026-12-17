@@ -56,8 +56,8 @@ export function PromptTextarea({ id, name, defaultValue, placeholder }: {
   // medição abaixo, que mediria um valor já inflado. Com items-start, o
   // textarea fica isolado, do tamanho que `rows` realmente pede, e é só
   // esse valor que a gente mede e aplica no gutter como altura explícita
-  // (ResizeObserver, inclusive quando a pessoa arrasta a alça de
-  // redimensionar — resize-y) — useLayoutEffect, não useEffect, pra medir
+  // (ResizeObserver; altura fixa de 15 linhas, sem alça — rolagem só
+  // dentro da caixa) — useLayoutEffect, não useEffect, pra medir
   // ANTES da primeira pintura e nunca piscar com a altura errada.
   //
   // O MESMO ResizeObserver também captura a LARGURA (contentRect.width —
@@ -133,13 +133,13 @@ export function PromptTextarea({ id, name, defaultValue, placeholder }: {
           ref={textareaRef}
           id={id}
           name={name}
-          rows={28}
+          rows={15}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onScroll={syncGutterScroll}
           placeholder={placeholder}
           spellCheck={false}
-          className="min-w-0 flex-1 resize-y bg-transparent px-3 py-2 font-mono text-card leading-normal outline-none"
+          className="min-w-0 flex-1 resize-none bg-transparent px-3 py-2 font-mono text-card leading-normal outline-none"
         />
       </div>
       {/* Espelho de medição — nunca visível (fora da tela, aria-hidden),

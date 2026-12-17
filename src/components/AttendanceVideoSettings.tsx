@@ -2,6 +2,8 @@
 
 import { useState, type ChangeEvent } from "react";
 import { FileInput } from "@/components/FileInput";
+import { HelpTip } from "@/components/HelpTip";
+import { AUX_FIELD, AUX_INPUT, AUX_LABEL, AUX_ROW, AUX_SEND } from "@/components/auxRowClasses";
 
 // Vídeo + frase de apresentação da sequência de confirmação de presença
 // (ver DESIGN.md e fireAttendanceConfirmationSequence/
@@ -60,12 +62,52 @@ export function AttendanceVideoSettings({
 
   return (
     <>
-      <div>
-        <div className="mb-1 flex items-center justify-between gap-2">
+      <div className={AUX_ROW}>
+        <div className={AUX_LABEL}>
           <label className="text-xs text-vexo-muted" htmlFor="confirmationVideoFile">
-            Vídeo de confirmação de agendamento (reforça comparecimento)
+            Vídeo de confirmação
           </label>
-          <label className="flex shrink-0 items-center gap-1 text-card text-vexo-muted">
+          <HelpTip label="Vídeo de confirmação">
+            Reforça o comparecimento. Enviado automaticamente pelo Instagram assim que um agendamento é
+            confirmado na conversa — não é preciso disparar manualmente. MP4, MOV ou WEBM, até 25MB.
+            {currentVideoUrl ? " Escolher um novo arquivo substitui o atual." : ""}
+            {!willHaveVideo && ' Sem arquivo, a caixinha "Enviar" fica desligada.'}
+          </HelpTip>
+        </div>
+        <div className={AUX_FIELD}>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            {currentVideoUrl && (
+              <>
+                <a
+                  href={currentVideoUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 text-xs text-vexo-accent hover:underline"
+                >
+                  Ver vídeo atual
+                </a>
+                <label className="flex shrink-0 items-center gap-1 text-card text-vexo-muted">
+                  <input
+                    type="checkbox"
+                    name="removeConfirmationVideo"
+                    checked={removeChecked}
+                    onChange={handleRemoveChange}
+                    className="rounded border-vexo-border"
+                  />
+                  Remover
+                </label>
+              </>
+            )}
+            <input type="hidden" name="currentConfirmationVideoUrl" value={currentVideoUrl ?? ""} />
+            <FileInput
+              id="confirmationVideoFile"
+              name="confirmationVideoFile"
+              accept="video/*"
+              onChange={handleFileChange}
+              className="block min-w-0 flex-1 text-xs text-vexo-muted file:mr-2 file:rounded-control file:border file:border-vexo-border file:bg-vexo-bg file:px-control-x file:py-0.5 file:text-xs file:text-vexo-fg hover:file:border-vexo-accent"
+            />
+          </div>
+          <label className={AUX_SEND}>
             <input
               type="checkbox"
               name="confirmationVideoEnabled"
@@ -77,50 +119,28 @@ export function AttendanceVideoSettings({
             Enviar
           </label>
         </div>
-        {currentVideoUrl && (
-          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5">
-            <a
-              href={currentVideoUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="min-w-0 truncate text-xs text-vexo-accent hover:underline"
-            >
-              Ver vídeo atual
-            </a>
-            <label className="flex shrink-0 items-center gap-1 text-card text-vexo-muted">
-              <input
-                type="checkbox"
-                name="removeConfirmationVideo"
-                checked={removeChecked}
-                onChange={handleRemoveChange}
-                className="rounded border-vexo-border"
-              />
-              Remover
-            </label>
-          </div>
-        )}
-        <input type="hidden" name="currentConfirmationVideoUrl" value={currentVideoUrl ?? ""} />
-        <FileInput
-          id="confirmationVideoFile"
-          name="confirmationVideoFile"
-          accept="video/*"
-          onChange={handleFileChange}
-          className="block w-full text-xs text-vexo-muted file:mr-2 file:rounded-lg file:border file:border-vexo-border file:bg-vexo-bg file:px-2.5 file:py-1.5 file:text-xs file:text-vexo-fg hover:file:border-vexo-accent"
-        />
-        <p className="mt-1 text-caption text-vexo-muted">
-          {currentVideoUrl ? "Escolher um novo arquivo substitui o atual. " : ""}
-          MP4, MOV ou WEBM — até 25MB. Enviado automaticamente pelo Instagram assim que um
-          agendamento é confirmado na conversa — não é preciso disparar manualmente.
-          {!willHaveVideo && ' Sem arquivo, a caixinha "Enviar" acima fica desligada.'}
-        </p>
       </div>
 
-      <div>
-        <div className="mb-1 flex items-center justify-between gap-2">
+      <div className={AUX_ROW}>
+        <div className={AUX_LABEL}>
           <label className="text-xs text-vexo-muted" htmlFor="confirmationVideoCaption">
-            Frase que acompanha o vídeo de confirmação
+            Frase do vídeo
           </label>
-          <label className="flex shrink-0 items-center gap-1 text-card text-vexo-muted">
+          <HelpTip label="Frase do vídeo">
+            Mandada como mensagem de texto separada, logo antes do vídeo (o Instagram não deixa combinar
+            texto e vídeo numa mensagem só). Só pode ficar marcada com o vídeo também marcado. Vazio usa a
+            frase padrão.
+          </HelpTip>
+        </div>
+        <div className={AUX_FIELD}>
+          <input
+            id="confirmationVideoCaption"
+            name="confirmationVideoCaption"
+            defaultValue={introCaptionDefault}
+            placeholder="Ex: Vou te mandar um vídeo rápido mostrando como é o nosso atendimento 🙂"
+            className={AUX_INPUT}
+          />
+          <label className={AUX_SEND}>
             <input
               type="checkbox"
               name="confirmationVideoCaptionEnabled"
@@ -132,18 +152,6 @@ export function AttendanceVideoSettings({
             Enviar
           </label>
         </div>
-        <input
-          id="confirmationVideoCaption"
-          name="confirmationVideoCaption"
-          defaultValue={introCaptionDefault}
-          placeholder="Ex: Vou te mandar um vídeo rápido mostrando como é o nosso atendimento 🙂"
-          className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
-        />
-        <p className="mt-1 text-caption text-vexo-muted">
-          Mandada como mensagem de texto separada, logo antes do vídeo (o Instagram não deixa
-          combinar texto e vídeo numa mensagem só). Só pode ficar marcada com o vídeo também
-          marcado. Vazio usa a frase padrão acima.
-        </p>
       </div>
     </>
   );
