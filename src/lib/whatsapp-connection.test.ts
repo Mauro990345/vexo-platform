@@ -93,6 +93,21 @@ describe("ensureWhatsappQrForClinic", () => {
     expect(fetchWhatsappQrMock).toHaveBeenCalledWith("clinica-demo");
   });
 
+  // Bug real (link combinado): a lista da Evolution não trouxe o nome, o
+  // create respondeu "já em uso" e a página mostrava esse erro. Agora
+  // reaproveita a instância existente e pede o QR dela, sem trocar o nome.
+  it('lista não traz o nome, mas create diz "já em uso": reaproveita a instância e mostra o QR', async () => {
+    whatsappInstanceExistsMock.mockResolvedValue(false);
+    createWhatsappInstanceMock.mockRejectedValueOnce(new EvolutionInstanceNameInUseError("clinica-demo"));
+
+    const result = await ensureWhatsappQrForClinic("clinic-1");
+
+    expect(createWhatsappInstanceMock).toHaveBeenCalledTimes(1);
+    expect(fetchWhatsappQrMock).toHaveBeenCalledWith("clinica-demo");
+    expect(result).toEqual({ instanceName: "clinica-demo", qrBase64: "data:image/png;base64,xyz", recovered: false });
+    expect(clinicUpdateMock).not.toHaveBeenCalled();
+  });
+
   // Item "a": connect diz "não existe" -> cria com o MESMO nome e
   // conecta, sem precisar de nome novo (a instância só estava mesmo
   // ausente, não era uma fantasma barrando o nome).
