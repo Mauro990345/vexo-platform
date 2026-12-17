@@ -2091,3 +2091,13 @@ fixo gravado pelo dono/vendedor (mesmo áudio pra todo lead da conta). Tela pra 
   de marcar: número preenchido recebe, campo em branco não.
 - O mesmo componente aparece no briefing da Loja ("+ Adicionar outro número", com a máscara do
   briefing).
+
+## Briefing (admin) — "Editar" no quadro "Respostas"
+
+- Botão `Button size="sm" variant="ghost"` "Editar" no canto do título "Respostas" (só quando há
+  respostas). Ao salvar, "Salvo ✓" em `text-caption text-vexo-success` no mesmo lugar.
+- Modo de edição: o mesmo `BriefingForm` do cliente (versão Clínica/Loja), em versão compacta —
+  rótulos `text-xs text-vexo-muted`, campos `px-2.5 py-1.5 text-xs`, `space-y-3`. Botões "Salvar"
+  (`primary`) e "Cancelar" (`ghost`), lado a lado.
+- Endereço e WhatsApp exibidos são sempre os da conta (os mesmos de Automações). O CEP fica dentro
+  da linha do endereço, sem linha separada.

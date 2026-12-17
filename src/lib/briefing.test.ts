@@ -8,6 +8,8 @@ import {
   lookupZip,
   parseBriefingAddress,
   parseBriefingWhatsapps,
+  parseAddressLine,
+  sameWhatsappNumbers,
 } from "./briefing";
 
 const full = {
@@ -103,5 +105,22 @@ describe("briefing", () => {
     expect(await lookupZip("00000000", notFound as unknown as typeof fetch)).toBeNull();
     const broken = vi.fn().mockRejectedValue(new Error("offline"));
     expect(await lookupZip("01310200", broken as unknown as typeof fetch)).toBeNull();
+  });
+
+  it("endereço da conta volta para os campos (ida e volta), com e sem complemento", () => {
+    for (const a of [
+      { ...full, zip: "01310-200", state: "SP" },
+      { ...full, zip: "01310-200", state: "SP", complement: "Sala 3, Bloco B" },
+    ]) {
+      const line = buildBriefingAddressLine({ ...a, complement: a.complement || null });
+      expect(parseAddressLine(line)).toEqual(a);
+    }
+    expect(parseAddressLine("Rua sem formato")).toBeNull();
+    expect(parseAddressLine(null)).toBeNull();
+  });
+
+  it("mesmos números: ignora o jeito de escrever, não a ordem", () => {
+    expect(sameWhatsappNumbers(["(21) 99822-3038"], ["+55 21 99822-3038", ""])).toBe(true);
+    expect(sameWhatsappNumbers(["(21) 99822-3038", "(11) 3333-4444"], ["(11) 3333-4444", "(21) 99822-3038"])).toBe(false);
   });
 });
