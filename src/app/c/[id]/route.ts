@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { prisma } from "@/lib/prisma";
 import { resolveClinicWhatsappLink } from "@/lib/conversation-pipeline";
 
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
 // process.env.APP_URL (nunca de req.url) usada em
 // src/app/acesso/[token]/route.ts — ver o comentário grande lá pro bug
 // real que isso evita atrás do proxy do Railway.
-const appUrl = process.env.APP_URL ?? "";
+const appUrl = PUBLIC_APP_URL;
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const clinic = await prisma.clinic.findUnique({

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import {
   classifyConversation,
   classifyAttendanceReply,
@@ -316,12 +317,11 @@ export function decodeClinicContactCard(raw: string): ClinicContactCard | null {
 // dispatch.ts) — nunca mostra o número da clínica, só o link de redirect
 // do próprio VEXO (rota pública /c/[id], src/app/c/[id]/route.ts), que
 // resolve pra https://wa.me/<dígitos> sem expor nenhum outro dado da
-// clínica. Mesma convenção de process.env.APP_URL usada em
+// clínica. Domínio público (PUBLIC_APP_URL), mesma ideia de
 // src/app/acesso/[token]/route.ts (nunca inferida da requisição). Exportada
 // só pra teste.
 export function buildClinicContactFallbackText(clinicName: string, clinicId: string): string {
-  const appUrl = process.env.APP_URL ?? "";
-  return `Pra falar direto com a equipe da ${clinicName} pelo WhatsApp, é só clicar aqui: ${appUrl}/c/${clinicId}`;
+  return `Pra falar direto com a equipe da ${clinicName} pelo WhatsApp, é só clicar aqui: ${PUBLIC_APP_URL}/c/${clinicId}`;
 }
 
 // Sequência de confirmação de presença (apresentação -> vídeo institucional

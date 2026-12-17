@@ -19,6 +19,7 @@ vi.mock("next-auth", () => ({ getServerSession: (...args: unknown[]) => getServe
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
 
 const APP_URL = "https://vexo-platform-production.up.railway.app";
+const PUBLIC = "https://vexoia.com.br";
 
 describe("GET /acesso/[token]", () => {
   beforeEach(() => {
@@ -29,14 +30,14 @@ describe("GET /acesso/[token]", () => {
     process.env.NEXTAUTH_SECRET = "test-secret-pelo-menos-32-caracteres-de-comprimento";
   });
 
-  it("token inexistente/inativo redireciona pra APP_URL/login, nunca pro host da requisição", async () => {
+  it("token inexistente/inativo redireciona pro login no domínio público, nunca pro host da requisição", async () => {
     const { GET } = await import("./route");
     findUniqueMock.mockResolvedValue(null);
 
     const req = new NextRequest("http://localhost:3000/acesso/token-invalido");
     const res = await GET(req, { params: { token: "token-invalido" } });
 
-    expect(res.headers.get("location")).toBe(`${APP_URL}/login`);
+    expect(res.headers.get("location")).toBe(`${PUBLIC}/login`);
   });
 
   it("clínica inativa (contrato encerrado) também redireciona pro login, sem gerar cookie", async () => {
@@ -46,7 +47,7 @@ describe("GET /acesso/[token]", () => {
     const req = new NextRequest("http://localhost:3000/acesso/abc");
     const res = await GET(req, { params: { token: "abc" } });
 
-    expect(res.headers.get("location")).toBe(`${APP_URL}/login`);
+    expect(res.headers.get("location")).toBe(`${PUBLIC}/login`);
     expect(res.cookies.get("__Secure-next-auth.session-token")).toBeUndefined();
   });
 
@@ -62,7 +63,7 @@ describe("GET /acesso/[token]", () => {
     expect(res.cookies.get("__Secure-next-auth.session-token")).toBeUndefined();
   });
 
-  it("cliente real (sem sessão prévia) recebe o cookie de sessão CLIENT e vai pro APP_URL/dashboard", async () => {
+  it("cliente real (sem sessão prévia) recebe o cookie de sessão CLIENT e vai pro /dashboard no domínio público", async () => {
     const { GET } = await import("./route");
     findUniqueMock.mockResolvedValue({ clinic: { id: "clinic-1", name: "Clínica X", active: true } });
     getServerSessionMock.mockResolvedValue(null);
@@ -70,7 +71,7 @@ describe("GET /acesso/[token]", () => {
     const req = new NextRequest("http://localhost:3000/acesso/abc");
     const res = await GET(req, { params: { token: "abc" } });
 
-    expect(res.headers.get("location")).toBe(`${APP_URL}/dashboard`);
+    expect(res.headers.get("location")).toBe(`${PUBLIC}/dashboard`);
 
     const cookie = res.cookies.get("__Secure-next-auth.session-token");
     expect(cookie).toBeDefined();

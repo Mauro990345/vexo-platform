@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { prisma } from "@/lib/prisma";
 import { requireInternalSession } from "@/lib/session";
 import { BriefingLinkSection } from "@/components/BriefingLinkSection";
@@ -53,7 +54,7 @@ export default async function ClinicBriefingPage({ params }: { params: { id: str
   const initialLink = clinic.briefingLink
     ? {
         token: clinic.briefingLink.token,
-        url: `${process.env.APP_URL ?? ""}/briefing/${clinic.briefingLink.token}`,
+        url: `${PUBLIC_APP_URL}/briefing/${clinic.briefingLink.token}`,
         clientDisplayName: clinic.briefingLink.clientDisplayName,
         clinicDisplayName: clinic.briefingLink.clinicDisplayName,
       }

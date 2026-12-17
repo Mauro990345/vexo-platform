@@ -45,7 +45,7 @@ describe("getOrCreateClientFilaLink", () => {
 
     const result = await getOrCreateClientFilaLink("clinic-1");
 
-    expect(result).toEqual({ token: "token-existente", url: "https://vexo.example.com/acesso-fila/token-existente" });
+    expect(result).toEqual({ token: "token-existente", url: "https://vexoia.com.br/acesso-fila/token-existente" });
     expect(clientFilaLinkCreateMock).not.toHaveBeenCalled();
   });
 
@@ -57,7 +57,7 @@ describe("getOrCreateClientFilaLink", () => {
     expect(clientFilaLinkCreateMock).toHaveBeenCalledTimes(1);
     const createArgs = clientFilaLinkCreateMock.mock.calls[0]![0] as { data: { clinicId: string; token: string } };
     expect(createArgs.data.clinicId).toBe("clinic-1");
-    expect(result.url).toBe(`https://vexo.example.com/acesso-fila/${createArgs.data.token}`);
+    expect(result.url).toBe(`https://vexoia.com.br/acesso-fila/${createArgs.data.token}`);
   });
 
   it("exige sessão interna", async () => {

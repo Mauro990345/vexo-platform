@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { prisma } from "@/lib/prisma";
 import { sendWhatsappMessage, normalizeBrazilianWhatsappNumber } from "@/lib/whatsapp";
 import { DEMO_CLINIC_ID } from "@/lib/demo-clinic";
@@ -61,7 +62,7 @@ export function generateReportToken(): string {
 }
 
 export function buildReportUrl(token: string): string {
-  return `${process.env.APP_URL ?? ""}/relatorio/${token}`;
+  return `${PUBLIC_APP_URL}/relatorio/${token}`;
 }
 
 // "Olá! Segue o relatório de {período} da {Nome da clínica}, gerado pelo
