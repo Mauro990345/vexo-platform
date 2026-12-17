@@ -95,7 +95,7 @@ export function ConnectionBundleButton({
           disabled={pending}
           className="rounded-lg bg-vexo-accent px-2.5 py-1.5 text-xs font-medium text-vexo-accentFg hover:opacity-90 disabled:opacity-50"
         >
-          Gerar link combinado (Instagram + Google Calendar)
+          Gerar link combinado (Instagram + Google Calendar + WhatsApp)
         </button>
       )}
 
