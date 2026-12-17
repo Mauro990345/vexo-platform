@@ -1,10 +1,10 @@
-import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
+import { ACCOUNT_SWITCHER_QUERY, ClinicContextHeader } from "@/components/ClinicContextHeader";
+import { isInternal } from "@/lib/session";
 import { buildClinicNavGroups, buildReviewerNavGroups } from "@/components/clinic-nav";
 
 // Sidebar de UMA clínica específica — troca completamente em relação ao
@@ -38,27 +38,15 @@ export default async function ClinicLayout({
         where: { status: "FAILED", dismissedAt: null, conversation: { clinicId: clinic.id } },
       });
 
+  // Lista de contas do seletor: só equipe interna (Revisor vê só o nome).
+  const accounts = isInternal(role ?? "") ? await prisma.clinic.findMany(ACCOUNT_SWITCHER_QUERY) : null;
+
   return (
     <AppShell
       userLabel={`${session?.user.name} · ${role === "INTERNAL_ADMIN" ? "Admin" : reviewer ? "Revisor" : "Equipe"}`}
       navGroups={reviewer ? buildReviewerNavGroups(clinic.id) : buildClinicNavGroups(clinic.id, statusFailedCount)}
-      // Revisor nunca vê o link "Contas" (só tem uma clínica, sem seletor
-      // nem volta pra lista geral — ver DESIGN.md) nem o "←", só o nome.
-      contextHeader={
-        <div className="rounded-lg bg-vexo-surface2 px-2 py-1.5">
-          {reviewer ? (
-            <p className="truncate text-xs font-medium">{clinic.name}</p>
-          ) : (
-            <>
-              <Link href="/crm" className="flex items-center gap-1 text-card text-vexo-muted hover:text-vexo-fg">
-                <ChevronLeft className="h-3 w-3 shrink-0" strokeWidth={2} />
-                Contas
-              </Link>
-              <p className="mt-0.5 truncate text-xs font-medium">{clinic.name}</p>
-            </>
-          )}
-        </div>
-      }
+      // Revisor só vê o nome da conta dele, nunca o seletor (ver DESIGN.md).
+      contextHeader={<ClinicContextHeader clinicId={clinic.id} clinicName={clinic.name} accounts={accounts} />}
     >
       {children}
     </AppShell>

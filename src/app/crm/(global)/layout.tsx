@@ -2,6 +2,9 @@ import { Building2, Send } from "lucide-react";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { AppShell } from "@/components/AppShell";
+import { ACCOUNT_SWITCHER_QUERY, ClinicContextHeader } from "@/components/ClinicContextHeader";
+import { prisma } from "@/lib/prisma";
+import { isInternal } from "@/lib/session";
 
 // Sidebar global do CRM. "Contas" é só o seletor/busca de clínica. "Painel"
 // e "Follow-up" (rotas /crm/painel e /crm/follow-up, que continuam
@@ -24,9 +27,14 @@ import { AppShell } from "@/components/AppShell";
 export default async function CrmGlobalLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSession(authOptions);
 
+  const accounts = isInternal(session?.user.role ?? "") ? await prisma.clinic.findMany(ACCOUNT_SWITCHER_QUERY) : null;
+
   return (
     <AppShell
       userLabel={`${session?.user.name} · ${session?.user.role === "INTERNAL_ADMIN" ? "Admin" : "Equipe"}`}
+      // O layout é desenhado até numa página que nega acesso (404), por isso
+      // a checagem de papel aqui também: Revisor nunca recebe a lista.
+      contextHeader={accounts ? <ClinicContextHeader accounts={accounts} /> : undefined}
       navGroups={[
         {
           label: "Operação",
