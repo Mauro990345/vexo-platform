@@ -93,7 +93,15 @@ export async function ensureWhatsappQrForClinic(
   // whatsapp-instance.ts).
   const existsGuess = await whatsappInstanceExists(instanceName);
   if (!existsGuess) {
-    await createWhatsappInstance(instanceName);
+    try {
+      await createWhatsappInstance(instanceName);
+    } catch (err) {
+      // "Nome já em uso" aqui é a própria Evolution confirmando que a
+      // instância existe (a lista acima é que não a trouxe): reaproveita e
+      // segue pro connect. Se o connect disser "não existe", cai na
+      // recuperação abaixo (recriar / nome novo), como antes.
+      if (!(err instanceof EvolutionInstanceNameInUseError)) throw err;
+    }
   }
 
   try {
