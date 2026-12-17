@@ -16,6 +16,8 @@ import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
 import { Button } from "@/components/Button";
 import { Tabs } from "@/components/Tabs";
 import { AttendanceVideoSettings } from "@/components/AttendanceVideoSettings";
+import { HelpTip } from "@/components/HelpTip";
+import { AUX_FIELD, AUX_INPUT, AUX_LABEL, AUX_ROW, AUX_SEND } from "@/components/auxRowClasses";
 
 export const dynamic = "force-dynamic";
 
@@ -72,7 +74,7 @@ export default async function ClinicAiAgentPage({ params }: { params: { id: stri
     // ~16px, forçando a linha de abas a rolar (barra horizontal feia).
     // 896px (max-w-4xl) dá folga suficiente pra caber tudo numa linha só,
     // sem rolagem (medido com o CSS real do app).
-    <div className="max-w-4xl space-y-4">
+    <div className="max-w-4xl space-y-3">
       <h1 className="text-page-title tracking-tight">Agente de IA</h1>
 
       {/* Abas horizontais — mesmo padrão do topo do Follow-up (ver
@@ -89,154 +91,168 @@ export default async function ClinicAiAgentPage({ params }: { params: { id: stri
             icon: <Bot className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />,
             content: (
               <section>
-                <p className="text-xs text-vexo-muted">
-                  Define como a IA conversa com o lead desta clínica, além do vídeo e da frase de
-                  confirmação de agendamento.
-                </p>
-
                 <form
                   action={updateAiAgentSettings.bind(null, clinic.id)}
-                  className="mt-5 space-y-4 rounded-xl border border-vexo-border bg-vexo-surface p-3.5"
+                  className="rounded-block border border-vexo-border bg-vexo-surface"
                 >
-                  <div>
-                    <label className="mb-1 block text-sm font-semibold" htmlFor="aiSystemPrompt">
-                      Prompt de conversação da IA
-                    </label>
-                    <PromptTextarea
-                      id="aiSystemPrompt"
-                      name="aiSystemPrompt"
-                      defaultValue={clinic.aiSystemPrompt ?? ""}
-                      placeholder="Cole aqui o prompt fornecido pelo Mauro para esta clínica..."
-                    />
-                  </div>
-
-                  <div className="space-y-3 border-t border-vexo-border pt-3.5">
-                    <h3 className="text-caption font-medium uppercase tracking-wide text-vexo-muted">
-                      Configurações auxiliares
-                    </h3>
-
-                    <p className="text-caption text-vexo-muted">
-                      Cada item abaixo tem sua própria caixinha "Enviar" — desmarcado, a sequência
-                      pula pra o próximo item marcado, mantendo a mesma ordem (apresentação, vídeo,
-                      cafezinho, final).
-                    </p>
-
-                    <AttendanceVideoSettings
-                      currentVideoUrl={clinic.confirmationVideoUrl}
-                      videoEnabledDefault={clinic.confirmationVideoEnabled}
-                      introEnabledDefault={clinic.confirmationVideoCaptionEnabled}
-                      introCaptionDefault={clinic.confirmationVideoCaption ?? ""}
-                    />
-
+                  <div className="space-y-3 p-block">
                     <div>
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <label className="text-xs text-vexo-muted" htmlFor="attendanceTipMessage">
-                          Mensagem do "cafezinho"
+                      <div className="relative mb-1 flex items-center gap-1.5">
+                        <label className="text-xs font-semibold" htmlFor="aiSystemPrompt">
+                          Prompt de conversação da IA
                         </label>
-                        <label className="flex shrink-0 items-center gap-1 text-card text-vexo-muted">
-                          <input
-                            type="checkbox"
-                            name="attendanceTipEnabled"
-                            defaultChecked={clinic.attendanceTipEnabled}
-                            className="rounded border-vexo-border"
-                          />
-                          Enviar
-                        </label>
+                        <HelpTip label="Prompt de conversação da IA">
+                          Define como a IA conversa com o lead desta clínica, além do vídeo e da frase de
+                          confirmação de agendamento.
+                        </HelpTip>
                       </div>
-                      <input
-                        id="attendanceTipMessage"
-                        name="attendanceTipMessage"
-                        defaultValue={clinic.attendanceTipMessage ?? ""}
-                        placeholder="Ex: Se puder, chegue uns 15 minutinhos antes, teremos um cafezinho te esperando."
-                        className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
+                      <PromptTextarea
+                        id="aiSystemPrompt"
+                        name="aiSystemPrompt"
+                        defaultValue={clinic.aiSystemPrompt ?? ""}
+                        placeholder="Cole aqui o prompt fornecido pelo Mauro para esta clínica..."
                       />
-                      <p className="mt-1 text-caption text-vexo-muted">
-                        Enviada 10 segundos depois do item anterior que de fato saiu, sem relação com
-                        o vídeo — a IA não escreve mais esse texto sozinha. Vazio usa a frase padrão
-                        acima.
-                      </p>
                     </div>
 
-                    <div>
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <label className="text-xs text-vexo-muted" htmlFor="attendanceFinalMessage">
-                          Mensagem final
-                        </label>
-                        <label className="flex shrink-0 items-center gap-1 text-card text-vexo-muted">
-                          <input
-                            type="checkbox"
-                            name="attendanceFinalEnabled"
-                            defaultChecked={clinic.attendanceFinalEnabled}
-                            className="rounded border-vexo-border"
-                          />
-                          Enviar
-                        </label>
+                    <div className="space-y-2 border-t border-vexo-border pt-3">
+                      <div className="relative flex items-center gap-1">
+                        <h3 className="text-caption font-medium uppercase tracking-wide text-vexo-muted">
+                          Configurações auxiliares
+                        </h3>
+                        <HelpTip label="Configurações auxiliares">
+                          Cada item tem sua própria caixinha "Enviar" — desmarcado, a sequência pula pra o
+                          próximo item marcado, mantendo a mesma ordem (apresentação, vídeo, cafezinho,
+                          final).
+                        </HelpTip>
                       </div>
-                      <input
-                        id="attendanceFinalMessage"
-                        name="attendanceFinalMessage"
-                        defaultValue={clinic.attendanceFinalMessage ?? ""}
-                        placeholder='Ex: Perfeito, até {{dia}}.'
-                        className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
-                      />
-                      <p className="mt-1 text-caption text-vexo-muted">
-                        Enviada 10 segundos depois do item anterior que de fato saiu, encerrando a
-                        sequência — sem relação com o vídeo. Marcada, a IA não escreve mais despedida
-                        nenhuma quando o lead confirma presença, pra não duplicar esta mensagem. Use{" "}
-                        <code>{"{{dia}}"}</code> onde quiser o dia calculado automaticamente ("amanhã", "hoje" ou
-                        o dia da semana, ex. "sexta"). Vazio usa a frase padrão acima.
-                      </p>
-                    </div>
-                  </div>
 
-                  {isStoreAccount && (
-                    <div className="space-y-1.5 border-t border-vexo-border pt-3.5">
-                      <h3 className="text-caption font-medium uppercase tracking-wide text-vexo-muted">
-                        Áudio após o orçamento
-                      </h3>
-                      <div>
-                        <label className="mb-1 block text-xs text-vexo-muted" htmlFor="budgetAudioFile">
-                          Áudio enviado quando o lead confirma o orçamento e passa o WhatsApp
-                        </label>
-                        {clinic.budgetAudioUrl && (
-                          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5">
-                            <a
-                              href={clinic.budgetAudioUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="min-w-0 truncate text-xs text-vexo-accent hover:underline"
-                            >
-                              Ouvir áudio atual
-                            </a>
-                            <label className="flex shrink-0 items-center gap-1 text-card text-vexo-muted">
-                              <input type="checkbox" name="removeBudgetAudio" className="rounded border-vexo-border" />
-                              Remover
+                      <AttendanceVideoSettings
+                        currentVideoUrl={clinic.confirmationVideoUrl}
+                        videoEnabledDefault={clinic.confirmationVideoEnabled}
+                        introEnabledDefault={clinic.confirmationVideoCaptionEnabled}
+                        introCaptionDefault={clinic.confirmationVideoCaption ?? ""}
+                      />
+
+                      <div className={AUX_ROW}>
+                        <div className={AUX_LABEL}>
+                          <label className="text-xs text-vexo-muted" htmlFor="attendanceTipMessage">
+                            Cafezinho
+                          </label>
+                          <HelpTip label="Cafezinho">
+                            Enviada 10 segundos depois do item anterior que de fato saiu, sem relação com o
+                            vídeo — a IA não escreve mais esse texto sozinha. Vazio usa a frase padrão.
+                          </HelpTip>
+                        </div>
+                        <div className={AUX_FIELD}>
+                          <input
+                            id="attendanceTipMessage"
+                            name="attendanceTipMessage"
+                            defaultValue={clinic.attendanceTipMessage ?? ""}
+                            placeholder="Ex: Se puder, chegue uns 15 minutinhos antes, teremos um cafezinho te esperando."
+                            className={AUX_INPUT}
+                          />
+                          <label className={AUX_SEND}>
+                            <input
+                              type="checkbox"
+                              name="attendanceTipEnabled"
+                              defaultChecked={clinic.attendanceTipEnabled}
+                              className="rounded border-vexo-border"
+                            />
+                            Enviar
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className={AUX_ROW}>
+                        <div className={AUX_LABEL}>
+                          <label className="text-xs text-vexo-muted" htmlFor="attendanceFinalMessage">
+                            Mensagem final
+                          </label>
+                          <HelpTip label="Mensagem final">
+                            Enviada 10 segundos depois do item anterior que de fato saiu, encerrando a
+                            sequência — sem relação com o vídeo. Marcada, a IA não escreve mais despedida
+                            nenhuma quando o lead confirma presença, pra não duplicar esta mensagem. Use{" "}
+                            <code>{"{{dia}}"}</code> onde quiser o dia calculado automaticamente ("amanhã",
+                            "hoje" ou o dia da semana, ex. "sexta"). Vazio usa a frase padrão.
+                          </HelpTip>
+                        </div>
+                        <div className={AUX_FIELD}>
+                          <input
+                            id="attendanceFinalMessage"
+                            name="attendanceFinalMessage"
+                            defaultValue={clinic.attendanceFinalMessage ?? ""}
+                            placeholder='Ex: Perfeito, até {{dia}}.'
+                            className={AUX_INPUT}
+                          />
+                          <label className={AUX_SEND}>
+                            <input
+                              type="checkbox"
+                              name="attendanceFinalEnabled"
+                              defaultChecked={clinic.attendanceFinalEnabled}
+                              className="rounded border-vexo-border"
+                            />
+                            Enviar
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+
+                    {isStoreAccount && (
+                      <div className="space-y-2 border-t border-vexo-border pt-3">
+                        <h3 className="text-caption font-medium uppercase tracking-wide text-vexo-muted">
+                          Áudio após o orçamento
+                        </h3>
+                        <div className={AUX_ROW}>
+                          <div className={AUX_LABEL}>
+                            <label className="text-xs text-vexo-muted" htmlFor="budgetAudioFile">
+                              Áudio do orçamento
                             </label>
+                            <HelpTip label="Áudio do orçamento">
+                              Enviado quando o lead confirma o orçamento e passa o WhatsApp. M4A, WAV ou AAC — até
+                              25MB (formatos aceitos pelo Instagram pra áudio). Grave pelo app de gravação de voz
+                              do próprio celular (no iPhone, "Memos de Voz" exporta em M4A) — uma nota de voz
+                              encaminhada direto do WhatsApp normalmente é .OPUS/.OGG e não funciona. Igual pra
+                              todo lead desta conta, enviado uma única vez por conversa, logo depois do texto
+                              "Anotei seu número, ...!". Sem áudio cadastrado, a IA manda só um texto no lugar.
+                              {clinic.budgetAudioUrl ? " Escolher um novo arquivo substitui o atual." : ""}
+                            </HelpTip>
                           </div>
-                        )}
-                        <input type="hidden" name="currentBudgetAudioUrl" value={clinic.budgetAudioUrl ?? ""} />
-                        <FileInput
-                          id="budgetAudioFile"
-                          name="budgetAudioFile"
-                          accept=".aac,.m4a,.wav,audio/aac,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav"
-                          className="block w-full text-xs text-vexo-muted file:mr-2 file:rounded-lg file:border file:border-vexo-border file:bg-vexo-bg file:px-2.5 file:py-1.5 file:text-xs file:text-vexo-fg hover:file:border-vexo-accent"
-                        />
-                        <p className="mt-1 text-caption text-vexo-muted">
-                          {clinic.budgetAudioUrl ? "Escolher um novo arquivo substitui o atual. " : ""}
-                          M4A, WAV ou AAC — até 25MB (formatos aceitos pelo Instagram pra áudio). Grave pelo
-                          app de gravação de voz do próprio celular (no iPhone, "Memos de Voz" exporta em
-                          M4A) — uma nota de voz encaminhada direto do WhatsApp normalmente é .OPUS/.OGG e
-                          não funciona. Igual pra todo lead desta conta, enviado uma única vez por conversa,
-                          logo depois do texto "Anotei seu número, ...!". Sem áudio cadastrado, a IA manda só
-                          um texto no lugar.
-                        </p>
+                          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                            {clinic.budgetAudioUrl && (
+                              <>
+                                <a
+                                  href={clinic.budgetAudioUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="shrink-0 text-xs text-vexo-accent hover:underline"
+                                >
+                                  Ouvir áudio atual
+                                </a>
+                                <label className={AUX_SEND}>
+                                  <input type="checkbox" name="removeBudgetAudio" className="rounded border-vexo-border" />
+                                  Remover
+                                </label>
+                              </>
+                            )}
+                            <input type="hidden" name="currentBudgetAudioUrl" value={clinic.budgetAudioUrl ?? ""} />
+                            <FileInput
+                              id="budgetAudioFile"
+                              name="budgetAudioFile"
+                              accept=".aac,.m4a,.wav,audio/aac,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav"
+                              className="block min-w-0 flex-1 text-xs text-vexo-muted file:mr-2 file:rounded-control file:border file:border-vexo-border file:bg-vexo-bg file:px-control-x file:py-0.5 file:text-xs file:text-vexo-fg hover:file:border-vexo-accent"
+                            />
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
-                  <Button type="submit" variant="primary">
-                    Salvar configuração
-                  </Button>
+                  {/* Rodapé fixo: "Salvar" sempre à vista enquanto o formulário está na tela, sem rolar até o fim. */}
+                  <div className="sticky bottom-0 z-10 flex justify-end rounded-b-block border-t border-vexo-border bg-vexo-surface px-block py-2">
+                    <Button type="submit" variant="primary">
+                      Salvar configuração
+                    </Button>
+                  </div>
                 </form>
               </section>
             ),

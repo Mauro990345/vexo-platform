@@ -104,7 +104,7 @@ describe("Agente de IA — página real não estoura a largura no celular (bug r
       await page.waitForTimeout(50);
 
       for (const label of TAB_LABELS) {
-        await page.getByRole("button", { name: label }).click();
+        await page.getByRole("button", { name: label, exact: true }).click();
         await page.waitForTimeout(30);
         const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
         const clientWidth = await page.evaluate(() => document.documentElement.clientWidth);
@@ -121,7 +121,7 @@ describe("Agente de IA — página real não estoura a largura no celular (bug r
     await page.waitForTimeout(50);
 
     for (const label of TAB_LABELS) {
-      await page.getByRole("button", { name: label }).click();
+      await page.getByRole("button", { name: label, exact: true }).click();
       await page.waitForTimeout(30);
       const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
       const clientWidth = await page.evaluate(() => document.documentElement.clientWidth);
@@ -144,5 +144,30 @@ describe("Agente de IA — página real não estoura a largura no celular (bug r
     expect(textareaWidth).toBeLessThanOrEqual(containerWidth + 1); // +1 margem de arredondamento de subpixel
 
     await page.close();
+  });
+
+  it("compacta: balões de ajuda abertos não estouram a tela, prompt baixo e Salvar à vista sem rolar", async () => {
+    for (const { width, height } of [{ width: 360, height: 700 }, { width: DESKTOP_WIDTH, height: 900 }]) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      await page.setContent(html);
+      await page.waitForTimeout(50);
+
+      // Todos os "?" abertos ao mesmo tempo (pior caso).
+      await page.evaluate(() => document.querySelectorAll('[role="tooltip"]').forEach((el) => el.classList.replace("hidden", "block")));
+      const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(scrollWidth, `${width}px com balões abertos`).toBeLessThanOrEqual(clientWidth);
+
+      const textareaHeight = await page.evaluate(() => document.querySelector("textarea#aiSystemPrompt")!.getBoundingClientRect().height);
+      expect(textareaHeight).toBeLessThan(300); // ~15 linhas de 11px; antes eram 28 linhas
+
+      const save = page.getByRole("button", { name: "Salvar configuração" });
+      const box = await save.boundingBox();
+      expect(box, `${width}px: "Salvar configuração" visível sem rolar`).not.toBeNull();
+      expect(box!.y + box!.height).toBeLessThanOrEqual(height);
+      await page.close();
+    }
   });
 });
