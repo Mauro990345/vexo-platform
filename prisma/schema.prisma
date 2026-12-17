@@ -2278,3 +2278,18 @@ model WhatsappCloudWebhookLog {
 
   @@index([receivedAt])
 }
+
+// Arquivos enviados pelo CRM (vídeo, foto, áudio — ver src/lib/uploads.ts),
+// guardados no banco: o disco do container do Railway é apagado a cada
+// deploy e não é compartilhado entre serviços, então o arquivo "sumia" logo
+// depois de salvo. Servidos por /uploads/[...path] (route.ts).
+// shortcut: bytes no Postgres, limite de 25MB por arquivo; com muitos
+// arquivos ou vídeos maiores, trocar por armazenamento de objetos (bucket).
+model UploadedFile {
+  // Caminho depois de "/uploads/", ex.: "confirmation-video/<uuid>.mp4".
+  path      String   @id
+  mimeType  String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+}

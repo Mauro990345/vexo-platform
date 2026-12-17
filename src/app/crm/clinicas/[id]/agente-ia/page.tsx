@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { Bot, Image as ImageIcon, Clock, CalendarClock } from "lucide-react";
+import { FileInput } from "@/components/FileInput";
 import { prisma } from "@/lib/prisma";
 import { requireInternalSession } from "@/lib/session";
 import {
@@ -214,10 +215,9 @@ export default async function ClinicAiAgentPage({ params }: { params: { id: stri
                           </div>
                         )}
                         <input type="hidden" name="currentBudgetAudioUrl" value={clinic.budgetAudioUrl ?? ""} />
-                        <input
+                        <FileInput
                           id="budgetAudioFile"
                           name="budgetAudioFile"
-                          type="file"
                           accept=".aac,.m4a,.wav,audio/aac,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav"
                           className="block w-full text-xs text-vexo-muted file:mr-2 file:rounded-lg file:border file:border-vexo-border file:bg-vexo-bg file:px-2.5 file:py-1.5 file:text-xs file:text-vexo-fg hover:file:border-vexo-accent"
                         />
@@ -274,10 +274,9 @@ export default async function ClinicAiAgentPage({ params }: { params: { id: stri
                       <label className="mb-1 block text-xs text-vexo-muted" htmlFor="photoFile">
                         Foto
                       </label>
-                      <input
+                      <FileInput
                         id="photoFile"
                         name="photoFile"
-                        type="file"
                         accept="image/*"
                         required
                         className="block text-xs text-vexo-muted file:mr-2 file:rounded-lg file:border file:border-vexo-border file:bg-vexo-bg file:px-2.5 file:py-1.5 file:text-xs file:text-vexo-fg hover:file:border-vexo-accent"
