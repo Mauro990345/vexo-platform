@@ -27,8 +27,9 @@ export async function GET(req: NextRequest, { params }: { params: { path: string
     size = meta.size;
     read = async (start, length) => {
       // Só o trecho pedido sai do banco (vídeo é pedido em pedaços no celular).
+      // ::int obrigatório: o Prisma manda número JS como bigint e não existe substring(bytea, bigint, bigint) — sem o cast, dava 500.
       const rows = await prisma.$queryRaw<{ chunk: Buffer }[]>`
-        SELECT substring("data" from ${start + 1} for ${length}) AS chunk FROM "UploadedFile" WHERE "path" = ${relPath}`;
+        SELECT substring("data" from ${start + 1}::int for ${length}::int) AS chunk FROM "UploadedFile" WHERE "path" = ${relPath}`;
       return new Uint8Array(rows[0]?.chunk ?? Buffer.alloc(0));
     };
   } else {

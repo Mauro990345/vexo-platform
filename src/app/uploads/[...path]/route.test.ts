@@ -9,9 +9,11 @@ vi.mock("@/lib/prisma", () => ({
         db.has(where.path) ? { size: db.get(where.path)!.length } : null,
     },
     // Imita substring("data" from start for length) do Postgres (1-based).
-    $queryRaw: async (_sql: TemplateStringsArray, start: number, length: number, relPath: string) => [
-      { chunk: db.get(relPath)!.subarray(start - 1, start - 1 + length) },
-    ],
+    $queryRaw: async (sql: TemplateStringsArray, start: number, length: number, relPath: string) => {
+      // Postgres não tem substring(bytea, bigint, bigint), e é bigint que o Prisma manda: sem ::int dá 500 em produção.
+      if (!sql[1]?.startsWith("::int") || !sql[2]?.startsWith("::int")) throw new Error("substring(bytea, bigint, bigint) does not exist");
+      return [{ chunk: db.get(relPath)!.subarray(start - 1, start - 1 + length) }];
+    },
   },
 }));
 vi.mock("fs/promises", () => ({
