@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { isInternal } from "@/lib/session";
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
   function errorRedirect(reason: string): NextResponse {
     const encodedReason = encodeURIComponent(reason);
     if (parsedState?.connectToken) {
-      return NextResponse.redirect(`${appUrl}/conectar/${parsedState.connectToken}?status=erro&reason=${encodedReason}`);
+      return NextResponse.redirect(`${PUBLIC_APP_URL}/conectar/${parsedState.connectToken}?status=erro&reason=${encodedReason}`);
     }
     if (parsedState?.clinicId) {
       return NextResponse.redirect(
@@ -203,11 +204,11 @@ export async function GET(req: NextRequest) {
           select: { token: true },
         });
         if (bundle) {
-          return NextResponse.redirect(`${appUrl}/conectar/${bundle.token}`);
+          return NextResponse.redirect(`${PUBLIC_APP_URL}/conectar/${bundle.token}`);
         }
       }
 
-      return NextResponse.redirect(`${appUrl}/conectar/${connectToken}/sucesso`);
+      return NextResponse.redirect(`${PUBLIC_APP_URL}/conectar/${connectToken}/sucesso`);
     }
 
     return NextResponse.redirect(

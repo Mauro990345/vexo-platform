@@ -16,6 +16,7 @@
 //   agendamento.
 
 import type { Prisma } from "@prisma/client";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 
 // ---------------------------------------------------------------------------
 // Validação do link
@@ -104,7 +105,7 @@ export function clinicMapLinks(
 // Texto do endereço — plano B do cartão (Instagram), com links curtos.
 export function buildClinicAddressMessage(
   clinic: ClinicAddressFields,
-  appUrl: string = process.env.APP_URL ?? ""
+  appUrl: string = PUBLIC_APP_URL
 ): string | null {
   const address = clinic.address?.trim();
   if (!address) return null;

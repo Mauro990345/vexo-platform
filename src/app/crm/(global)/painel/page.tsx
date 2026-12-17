@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { prisma } from "@/lib/prisma";
 import { getClinicMetrics, startOfDay, addDays } from "@/lib/metrics";
 import { ClinicMetricsCard } from "@/components/ClinicMetricsCard";
@@ -80,12 +81,12 @@ export default async function PainelPage() {
                 clinicId={clinic.id}
                 initialLink={
                   clinic.clientPanelLink
-                    ? { token: clinic.clientPanelLink.token, url: `${process.env.APP_URL ?? ""}/acesso/${clinic.clientPanelLink.token}` }
+                    ? { token: clinic.clientPanelLink.token, url: `${PUBLIC_APP_URL}/acesso/${clinic.clientPanelLink.token}` }
                     : null
                 }
                 initialFilaLink={
                   clinic.clientFilaLink
-                    ? { token: clinic.clientFilaLink.token, url: `${process.env.APP_URL ?? ""}/acesso-fila/${clinic.clientFilaLink.token}` }
+                    ? { token: clinic.clientFilaLink.token, url: `${PUBLIC_APP_URL}/acesso-fila/${clinic.clientFilaLink.token}` }
                     : null
                 }
               />

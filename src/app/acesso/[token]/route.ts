@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { getServerSession } from "next-auth";
 import { encode } from "next-auth/jwt";
 import { authOptions } from "@/lib/auth";
@@ -36,6 +37,8 @@ export const dynamic = "force-dynamic";
 // inferido da requisição) em vez de req.url — mesma correção aplicada
 // abaixo.
 const appUrl = process.env.APP_URL ?? "";
+// Link e cookie do cliente ficam no domínio público (o mesmo host em que o link é aberto).
+const publicUrl = PUBLIC_APP_URL;
 
 // sub sintético (não é um User.id real — esse acesso não tem User nenhum
 // por trás, só o ClientPanelLink) porque nada no fluxo CLIENT usa
@@ -54,7 +57,7 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
   });
 
   if (!link || !link.clinic.active) {
-    return NextResponse.redirect(`${appUrl}/login`);
+    return NextResponse.redirect(`${publicUrl}/login`);
   }
 
   // Quem já está logado como equipe interna (VEXO) no mesmo
@@ -87,7 +90,7 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
     maxAge,
   });
 
-  const res = NextResponse.redirect(`${appUrl}/dashboard`);
+  const res = NextResponse.redirect(`${publicUrl}/dashboard`);
   res.cookies.set({
     name: secureCookie ? "__Secure-next-auth.session-token" : "next-auth.session-token",
     value: sessionToken,

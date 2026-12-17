@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { exchangeGoogleCode } from "@/lib/google-calendar";
 import { verifyOAuthState } from "@/lib/oauth-state";
 import { encryptToken } from "@/lib/crypto";
@@ -45,7 +46,6 @@ export async function GET(req: NextRequest) {
     // token (não reutilizável) e manda pra tela pública em vez da tela de
     // Conexões do CRM.
     if (connectToken) {
-      const appUrl = process.env.APP_URL ?? "";
       const usedLink = await prisma.connectionLink.findFirst({
         where: { token: connectToken, clinicId, channel: "google-calendar" },
       });
@@ -64,11 +64,11 @@ export async function GET(req: NextRequest) {
           select: { token: true },
         });
         if (bundle) {
-          return NextResponse.redirect(`${appUrl}/conectar/${bundle.token}`);
+          return NextResponse.redirect(`${PUBLIC_APP_URL}/conectar/${bundle.token}`);
         }
       }
 
-      return NextResponse.redirect(`${appUrl}/conectar/${connectToken}/sucesso`);
+      return NextResponse.redirect(`${PUBLIC_APP_URL}/conectar/${connectToken}/sucesso`);
     }
 
     return NextResponse.redirect(
@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
     console.error("[vexo] Falha no callback OAuth do Google Calendar:", err);
 
     if (connectToken) {
-      return NextResponse.redirect(`${process.env.APP_URL ?? ""}/conectar/${connectToken}?status=erro`);
+      return NextResponse.redirect(`${PUBLIC_APP_URL}/conectar/${connectToken}?status=erro`);
     }
     return NextResponse.redirect(
       `${process.env.APP_URL ?? ""}/crm/clinicas/${clinicId}/conexoes?status=erro&channel=google-calendar`

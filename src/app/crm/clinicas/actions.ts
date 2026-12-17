@@ -1,6 +1,7 @@
 "use server";
 
 import crypto from "crypto";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -549,7 +550,7 @@ export async function createConnectionLink(
     orderBy: { createdAt: "desc" },
   });
   if (existing) {
-    return { token: existing.token, url: `${process.env.APP_URL ?? ""}/conectar/${existing.token}` };
+    return { token: existing.token, url: `${PUBLIC_APP_URL}/conectar/${existing.token}` };
   }
 
   const token = crypto.randomBytes(24).toString("base64url");
@@ -559,7 +560,7 @@ export async function createConnectionLink(
   });
 
   revalidatePath(`/crm/clinicas/${clinicId}/conexoes`);
-  return { token, url: `${process.env.APP_URL ?? ""}/conectar/${token}` };
+  return { token, url: `${PUBLIC_APP_URL}/conectar/${token}` };
 }
 
 // Cancela um link recém-gerado antes de mandar pro cliente (ex: gerou por
@@ -595,7 +596,7 @@ export async function createConnectionBundle(clinicId: string): Promise<{ token:
     orderBy: { createdAt: "desc" },
   });
   if (existing) {
-    return { token: existing.token, url: `${process.env.APP_URL ?? ""}/conectar/${existing.token}` };
+    return { token: existing.token, url: `${PUBLIC_APP_URL}/conectar/${existing.token}` };
   }
 
   const expiresAt = new Date(Date.now() + CONNECTION_LINK_TTL_MS);
@@ -614,7 +615,7 @@ export async function createConnectionBundle(clinicId: string): Promise<{ token:
   });
 
   revalidatePath(`/crm/clinicas/${clinicId}/conexoes`);
-  return { token: bundle.token, url: `${process.env.APP_URL ?? ""}/conectar/${bundle.token}` };
+  return { token: bundle.token, url: `${PUBLIC_APP_URL}/conectar/${bundle.token}` };
 }
 
 // Mesmo espírito de cancelConnectionLink, mas apaga o bundle inteiro — o
@@ -641,7 +642,7 @@ export async function getOrCreateClientPanelLink(clinicId: string): Promise<{ to
 
   const existing = await prisma.clientPanelLink.findUnique({ where: { clinicId } });
   if (existing) {
-    return { token: existing.token, url: `${process.env.APP_URL ?? ""}/acesso/${existing.token}` };
+    return { token: existing.token, url: `${PUBLIC_APP_URL}/acesso/${existing.token}` };
   }
 
   const token = crypto.randomBytes(24).toString("base64url");
@@ -649,7 +650,7 @@ export async function getOrCreateClientPanelLink(clinicId: string): Promise<{ to
 
   revalidatePath(`/crm/clinicas/${clinicId}/painel`);
   revalidatePath("/crm/painel");
-  return { token, url: `${process.env.APP_URL ?? ""}/acesso/${token}` };
+  return { token, url: `${PUBLIC_APP_URL}/acesso/${token}` };
 }
 
 // Revoga o acesso por link (apaga a linha) — depois disso, o token antigo
@@ -679,7 +680,7 @@ export async function getOrCreateClientFilaLink(clinicId: string): Promise<{ tok
 
   const existing = await prisma.clientFilaLink.findUnique({ where: { clinicId } });
   if (existing) {
-    return { token: existing.token, url: `${process.env.APP_URL ?? ""}/acesso-fila/${existing.token}` };
+    return { token: existing.token, url: `${PUBLIC_APP_URL}/acesso-fila/${existing.token}` };
   }
 
   const token = crypto.randomBytes(24).toString("base64url");
@@ -687,7 +688,7 @@ export async function getOrCreateClientFilaLink(clinicId: string): Promise<{ tok
 
   revalidatePath(`/crm/clinicas/${clinicId}/painel`);
   revalidatePath("/crm/painel");
-  return { token, url: `${process.env.APP_URL ?? ""}/acesso-fila/${token}` };
+  return { token, url: `${PUBLIC_APP_URL}/acesso-fila/${token}` };
 }
 
 export async function revokeClientFilaLink(clinicId: string): Promise<void> {
@@ -718,7 +719,7 @@ export async function getOrCreateBriefingLink(
   if (existing) {
     return {
       token: existing.token,
-      url: `${process.env.APP_URL ?? ""}/briefing/${existing.token}`,
+      url: `${PUBLIC_APP_URL}/briefing/${existing.token}`,
       clientDisplayName: existing.clientDisplayName,
       clinicDisplayName: existing.clinicDisplayName,
     };
@@ -738,7 +739,7 @@ export async function getOrCreateBriefingLink(
   revalidatePath(`/crm/clinicas/${clinicId}/briefing`);
   return {
     token,
-    url: `${process.env.APP_URL ?? ""}/briefing/${token}`,
+    url: `${PUBLIC_APP_URL}/briefing/${token}`,
     clientDisplayName: trimmedClientName,
     clinicDisplayName: trimmedClinicName,
   };

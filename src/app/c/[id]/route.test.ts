@@ -14,6 +14,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 const APP_URL = "https://vexo-platform-production.up.railway.app";
+const PUBLIC = "https://vexoia.com.br";
 
 describe("GET /c/[id]", () => {
   beforeEach(() => {
@@ -33,14 +34,14 @@ describe("GET /c/[id]", () => {
     expect(res.headers.get("location")).toBe("https://wa.me/5511987654321");
   });
 
-  it("clínica inexistente redireciona pro login (APP_URL), nunca expõe nenhum dado", async () => {
+  it("clínica inexistente redireciona pro login (domínio público), nunca expõe nenhum dado", async () => {
     const { GET } = await import("./route");
     findUniqueMock.mockResolvedValue(null);
 
     const req = new NextRequest("http://localhost:3000/c/clinic-inexistente");
     const res = await GET(req, { params: { id: "clinic-inexistente" } });
 
-    expect(res.headers.get("location")).toBe(`${APP_URL}/login`);
+    expect(res.headers.get("location")).toBe(`${PUBLIC}/login`);
   });
 
   it("clínica existe mas sem WhatsApp configurado (ou inválido) também redireciona pro login, sem vazar isso", async () => {
@@ -50,7 +51,7 @@ describe("GET /c/[id]", () => {
     const req = new NextRequest("http://localhost:3000/c/clinic-2");
     const res = await GET(req, { params: { id: "clinic-2" } });
 
-    expect(res.headers.get("location")).toBe(`${APP_URL}/login`);
+    expect(res.headers.get("location")).toBe(`${PUBLIC}/login`);
   });
 
   it("número inválido (sem DDD) também cai no fallback de login, nunca monta um wa.me quebrado", async () => {
@@ -60,7 +61,7 @@ describe("GET /c/[id]", () => {
     const req = new NextRequest("http://localhost:3000/c/clinic-3");
     const res = await GET(req, { params: { id: "clinic-3" } });
 
-    expect(res.headers.get("location")).toBe(`${APP_URL}/login`);
+    expect(res.headers.get("location")).toBe(`${PUBLIC}/login`);
   });
 
   it("nunca deriva o destino do host da requisição — só de APP_URL/wa.me", async () => {

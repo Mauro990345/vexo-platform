@@ -648,13 +648,13 @@ describe("buildClinicContactFallbackText", () => {
     process.env.APP_URL = ORIGINAL_APP_URL;
   });
 
-  it("monta o link /c/<id> a partir de APP_URL, com o nome da clínica, nunca o número", () => {
+  it("monta o link /c/<id> no domínio público, com o nome da clínica, nunca o número", () => {
     process.env.APP_URL = "https://vexo-platform-production.up.railway.app";
 
     const text = buildClinicContactFallbackText("Clínica Bela Vida", "clinic-1");
 
     expect(text).toContain("Clínica Bela Vida");
-    expect(text).toContain("https://vexo-platform-production.up.railway.app/c/clinic-1");
+    expect(text).toContain("https://vexoia.com.br/c/clinic-1");
     expect(text).not.toMatch(/\d{10,}/); // nenhum número de telefone cru
   });
 });

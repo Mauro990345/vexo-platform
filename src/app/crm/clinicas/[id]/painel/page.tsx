@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { requireInternalOrReviewerSession } from "@/lib/session";
 import { ClientPanelView } from "@/components/ClientPanelView";
 import { ClientAccessModal } from "@/components/ClientAccessModal";
@@ -52,10 +53,10 @@ export default async function ClinicPainelPage({
   });
 
   const initialLink = clinic.clientPanelLink
-    ? { token: clinic.clientPanelLink.token, url: `${process.env.APP_URL ?? ""}/acesso/${clinic.clientPanelLink.token}` }
+    ? { token: clinic.clientPanelLink.token, url: `${PUBLIC_APP_URL}/acesso/${clinic.clientPanelLink.token}` }
     : null;
   const initialFilaLink = clinic.clientFilaLink
-    ? { token: clinic.clientFilaLink.token, url: `${process.env.APP_URL ?? ""}/acesso-fila/${clinic.clientFilaLink.token}` }
+    ? { token: clinic.clientFilaLink.token, url: `${PUBLIC_APP_URL}/acesso-fila/${clinic.clientFilaLink.token}` }
     : null;
 
   return (
