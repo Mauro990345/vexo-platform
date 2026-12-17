@@ -56,8 +56,8 @@ export function PromptTextarea({ id, name, defaultValue, placeholder }: {
   // medição abaixo, que mediria um valor já inflado. Com items-start, o
   // textarea fica isolado, do tamanho que `rows` realmente pede, e é só
   // esse valor que a gente mede e aplica no gutter como altura explícita
-  // (ResizeObserver; altura fixa de 15 linhas, sem alça — rolagem só
-  // dentro da caixa) — useLayoutEffect, não useEffect, pra medir
+  // (ResizeObserver, inclusive quando a pessoa arrasta a alça de
+  // redimensionar — resize-y) — useLayoutEffect, não useEffect, pra medir
   // ANTES da primeira pintura e nunca piscar com a altura errada.
   //
   // O MESMO ResizeObserver também captura a LARGURA (contentRect.width —
@@ -110,12 +110,7 @@ export function PromptTextarea({ id, name, defaultValue, placeholder }: {
   }
 
   return (
-    // relative de propósito: âncora local pro espelho (position: absolute,
-    // mais abaixo) — sem isso ele se posicionaria contra o ancestral
-    // posicionado mais próximo na página inteira (pode nem ser este
-    // componente), arriscando alargar a rolagem horizontal da PÁGINA por
-    // causa de um elemento que não deveria aparecer em lugar nenhum.
-    <div className="relative">
+    <div>
       <div className="flex items-start overflow-hidden rounded-lg border-2 border-vexo-accent/40 bg-vexo-bg focus-within:border-vexo-accent">
         <div
           ref={gutterRef}
@@ -133,31 +128,36 @@ export function PromptTextarea({ id, name, defaultValue, placeholder }: {
           ref={textareaRef}
           id={id}
           name={name}
-          rows={15}
+          rows={28}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onScroll={syncGutterScroll}
           placeholder={placeholder}
           spellCheck={false}
-          className="min-w-0 flex-1 resize-none bg-transparent px-3 py-2 font-mono text-card leading-normal outline-none"
+          className="min-w-0 flex-1 resize-y bg-transparent px-3 py-2 font-mono text-card leading-normal outline-none"
         />
       </div>
-      {/* Espelho de medição — nunca visível (fora da tela, aria-hidden),
+      {/* Espelho de medição — nunca visível (invisible, aria-hidden),
           existe só pra medir a altura real de cada linha depois de quebrar.
           Mesma fonte/tamanho/padding horizontal/quebra de linha do
           textarea, largura igual à área de texto disponível (mirrorWidth,
           medida acima) — sem isso a quebra do espelho não bateria com a
           quebra de verdade. " " no lugar de linha vazia porque uma
-          <div> vazia colapsa pra altura 0, o que descolaria o número dela. */}
-      <div
-        ref={mirrorRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute left-[-9999px] top-0 whitespace-pre-wrap break-words font-mono text-card leading-normal"
-        style={{ width: mirrorWidth ?? undefined }}
-      >
-        {lines.map((line, i) => (
-          <div key={i}>{line.length > 0 ? line : " "}</div>
-        ))}
+          <div> vazia colapsa pra altura 0, o que descolaria o número dela.
+          Fica dentro de uma caixa de altura 0 com overflow-hidden: o espelho
+          tem a altura do prompt INTEIRO e, solto (era absolute fora da tela),
+          contava na altura da página — milhares de px vazios depois do
+          "Salvar". Cortado assim, continua medindo igual e não ocupa nada. */}
+      <div aria-hidden="true" className="h-0 overflow-hidden">
+        <div
+          ref={mirrorRef}
+          className="invisible whitespace-pre-wrap break-words font-mono text-card leading-normal"
+          style={{ width: mirrorWidth ?? undefined }}
+        >
+          {lines.map((line, i) => (
+            <div key={i}>{line.length > 0 ? line : " "}</div>
+          ))}
+        </div>
       </div>
       <div className="mt-1 flex items-center justify-between gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={handleCopyWithNumbers}>

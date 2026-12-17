@@ -1864,11 +1864,9 @@ como UM número só, alinhado ao topo do bloco.
 
 - **Textarea volta a quebrar normalmente** (removido `whitespace-pre`/`overflow-x-auto` — o
   `<textarea>` já quebra por padrão (UA stylesheet), bastou parar de desligar isso).
-- **Espelho de medição invisível** (`mirrorRef`, `position: absolute; left: -9999px`, dentro de um
-  wrapper `relative` — âncora LOCAL de propósito, senão um ancestral posicionado em outro lugar da
-  página poderia alargar a rolagem horizontal da PÁGINA inteira por causa de um elemento que nunca
-  deveria aparecer em lugar nenhum): como o `<textarea>` não expõe "quantas linhas visuais isto
-  virou" por nenhuma API, um `<div>` fora da tela, com a MESMA fonte/tamanho/padding horizontal/
+- **Espelho de medição invisível** (`mirrorRef`, `invisible`, dentro de uma caixa `h-0
+  overflow-hidden` — ver rodada 3 abaixo; era `position: absolute; left: -9999px`): como o `<textarea>` não expõe "quantas linhas visuais isto
+  virou" por nenhuma API, um `<div>` invisível, com a MESMA fonte/tamanho/padding horizontal/
   quebra de linha (`whitespace-pre-wrap`) e a MESMA largura do textarea (medida via
   `ResizeObserverEntry.contentRect.width` — aqui sim essa caixa é a certa, é exatamente a largura
   disponível pro texto quebrar dentro), renderiza o texto uma `<div>` por linha LÓGICA. Cada
@@ -1886,8 +1884,8 @@ como UM número só, alinhado ao topo do bloco.
 Pedido: a aba ficava longa demais, com muita rolagem. Só visual — nenhum campo removido, nenhum
 comportamento mudado.
 
-- **Prompt com altura fixa de 15 linhas** (`PromptTextarea`, `rows={15}`, `resize-none`, era 28 +
-  alça): rolagem só dentro da caixa; numeração e "Copiar com números" iguais.
+- **Prompt**: continua alto (28 linhas) e com a alça de arrastar (`resize-y`) — a 1ª versão desta
+  rodada encolheu pra 15 linhas fixas, desfeito a pedido (ver "Espaço vazio no fim" abaixo).
 - **Configurações auxiliares em uma linha por item** (`auxRowClasses.ts`, usado pela página e por
   `AttendanceVideoSettings`): rótulo curto (Vídeo de confirmação, Frase do vídeo, Cafezinho,
   Mensagem final) numa coluna de `w-40` + campo + caixa "Enviar" lado a lado. No celular o rótulo
@@ -1902,7 +1900,22 @@ comportamento mudado.
 - **Espaçamento menor**: a frase de introdução da aba virou "?" ao lado do rótulo do prompt;
   `space-y-3` no form (era 4), `p-block` (14px), divisórias com `pt-3`.
 - Validado em `agente-ia/page.layout.test.ts` (360/390/414/1366px): sem rolagem horizontal mesmo
-  com todos os balões abertos, prompt abaixo de 300px de altura e "Salvar" visível sem rolar.
+  com todos os balões abertos e "Salvar" visível sem rolar.
+
+### Espaço vazio no fim da página (causa real da "página longa")
+
+Sintoma: milhares de px vazios depois de "Salvar configuração", barra de rolagem enorme. Causa: o
+espelho de medição do `PromptTextarea` (altura do prompt INTEIRO, com a largura estreita da caixa)
+ficava `absolute` fora da tela, mas elemento `absolute` conta na altura rolável da página. Com um
+prompt de 150 linhas: 12.057px vazios no celular, 2.157px no computador. Agora o espelho fica
+dentro de `<div aria-hidden class="h-0 overflow-hidden">` — mede igual e não ocupa nada.
+
+- Só esta tela usa `PromptTextarea`; o layout geral (`AppShell`: `min-h-screen` + `py-8`) não cria
+  espaço extra — não foi preciso mexer nele.
+- Regra: elemento escondido só pra medir nunca fica `absolute` solto; sempre dentro de caixa de
+  altura 0 com `overflow-hidden`.
+- Teste: `agente-ia/page.layout.test.ts` ("página termina logo depois do conteúdo"), nas 4 abas,
+  com prompt de 150 linhas (falha com o código antigo: 4.303px vazios).
 
 ## Menu global (`AppShell`) — item "Status" + badge de contagem
 
