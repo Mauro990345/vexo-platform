@@ -25,7 +25,7 @@ export default async function ClinicLayout({
 
   const clinic = await prisma.clinic.findUnique({
     where: { id: params.id },
-    select: { id: true, name: true },
+    select: { id: true, name: true, accountType: true },
   });
   if (!clinic) notFound();
 
@@ -44,7 +44,7 @@ export default async function ClinicLayout({
   return (
     <AppShell
       userLabel={`${session?.user.name} · ${role === "INTERNAL_ADMIN" ? "Admin" : reviewer ? "Revisor" : "Equipe"}`}
-      navGroups={reviewer ? buildReviewerNavGroups(clinic.id) : buildClinicNavGroups(clinic.id, statusFailedCount)}
+      navGroups={reviewer ? buildReviewerNavGroups(clinic.id) : buildClinicNavGroups(clinic.id, statusFailedCount, clinic.accountType === "STORE")}
       // Revisor só vê o nome da conta dele, nunca o seletor (ver DESIGN.md).
       contextHeader={<ClinicContextHeader clinicId={clinic.id} clinicName={clinic.name} accounts={accounts} />}
     >

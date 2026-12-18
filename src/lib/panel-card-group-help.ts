@@ -31,8 +31,9 @@ export function noShowGroupHelp(): string {
   return `Leads que faltaram à consulta. Resgate para remarcar nos dias ${formatDayList(days)}. Canal: WhatsApp (D${instagramOnlyDay}: Instagram).`;
 }
 
-export function neverScheduledGroupHelp(): string {
+export function neverScheduledGroupHelp(isStore = false): string {
   const days = NEVER_SCHEDULED_CARD_STEPS.map((s) => s.offsetDays).sort((a, b) => a - b);
+  if (isStore) return `Leads que pararam de responder. Mensagens nos dias ${formatDayList(days)}. Canal: Instagram.`;
   return `Leads que conversaram e não agendaram. Mensagens nos dias ${formatDayList(days)} convidando a agendar. Canal: Instagram.`;
 }
 

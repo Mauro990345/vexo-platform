@@ -69,7 +69,7 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
             content: (
               <section>
                 <p className="text-xs text-vexo-muted">
-                  Endereço, WhatsApp, lembretes de agendamento e status da conta.
+                  {isStore ? "Endereço, WhatsApp e status da conta." : "Endereço, WhatsApp, lembretes de agendamento e status da conta."}
                 </p>
 
                 <form
@@ -108,12 +108,14 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                       placeholder="Rua, número, bairro, cidade - UF, CEP"
                       className="w-full rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
                     />
+                    {!isStore && (
                     <p className="mt-1 text-caption text-vexo-muted">
                       É o que o lead lê na mensagem de endereço enviada no fim da confirmação do
                       agendamento. Os botões Google Maps e Waze são montados a partir dele (com o
                       CEP, a busca fica mais precisa). Também preenche a localização do evento no
                       Google Calendar.
                     </p>
+                    )}
                   </div>
 
                   {isStore ? (
@@ -160,14 +162,19 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                         defaultChecked={clinic.active}
                         className="rounded border-vexo-border accent-vexo-accent"
                       />
-                      Clínica ativa
+                      {isStore ? "Conta ativa" : "Clínica ativa"}
                     </label>
                     <p className="mt-1 text-caption text-vexo-muted">
-                      Mostra a clínica como ativa (bolinha verde) ou inativa (cinza) na lista de
-                      Contas e no Painel.
+                      {isStore
+                        ? "Mostra a conta como ativa (bolinha verde) ou inativa (cinza) na lista de Contas e no Painel."
+                        : "Mostra a clínica como ativa (bolinha verde) ou inativa (cinza) na lista de Contas e no Painel."}
                     </p>
                   </div>
 
+                  {/* Loja: bônus Full Face é de clínica — campo oculto só mantém o valor salvo ao gravar. */}
+                  {isStore ? (
+                    clinic.fullFaceBonusEnabled && <input type="hidden" name="fullFaceBonusEnabled" value="on" />
+                  ) : (
                   <div>
                     <label className="flex items-center gap-2 text-xs text-vexo-muted">
                       <input
@@ -183,6 +190,7 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                       clínica. Desligar só esconde a aba — nada é apagado.
                     </p>
                   </div>
+                  )}
 
                   <Button type="submit" variant="primary">
                     Salvar configuração
@@ -196,6 +204,9 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                     Form PRÓPRIO (não o de cima) pra não reenviar/sobrescrever
                     endereço, WhatsApp e ativa/inativa só por mexer num
                     lembrete. */}
+                {/* Loja: sem agenda — lembretes, prazos de retorno e "Quente" ficam ocultos (configs continuam salvas). */}
+                {!isStore && (
+                <>
                 <div className="mt-5">
                   <h2 className="text-xs font-semibold">Lembretes de agendamento</h2>
                   <p className="mt-1 text-caption text-vexo-muted">
@@ -363,6 +374,8 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                     />
                   </div>
                 </div>
+                </>
+                )}
               </section>
             ),
           },

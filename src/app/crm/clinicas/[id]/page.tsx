@@ -17,7 +17,7 @@ export default async function ClinicPipelinePage({ params }: { params: { id: str
   const clinicId = params.id;
 
   const [clinic, snapshot] = await Promise.all([
-    prisma.clinic.findUnique({ where: { id: clinicId }, select: { name: true } }),
+    prisma.clinic.findUnique({ where: { id: clinicId }, select: { name: true, accountType: true } }),
     getPipelineSnapshot(clinicId),
   ]);
 
@@ -30,7 +30,7 @@ export default async function ClinicPipelinePage({ params }: { params: { id: str
         <p className="mt-1 text-sm text-vexo-muted">{clinic.name}</p>
       </div>
 
-      <PipelineBoard clinicId={clinicId} initialSnapshot={snapshot} />
+      <PipelineBoard clinicId={clinicId} initialSnapshot={snapshot} isStore={clinic.accountType === "STORE"} />
     </div>
   );
 }

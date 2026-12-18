@@ -44,7 +44,8 @@ import type { NavGroup } from "@/components/AppShell";
 // acessível por "Contas" no menu global a qualquer momento — por isso
 // clinicas/[id]/painel/page.tsx não tem mais link nenhum de volta pra ela
 // (era redundante, "Contas" já mostra a lista de todas as clínicas).
-export function buildClinicNavGroups(clinicId: string, statusFailedCount = 0): NavGroup[] {
+// isStore: conta Loja não tem o bônus Full Face (de clínica) — some o item "Bônus".
+export function buildClinicNavGroups(clinicId: string, statusFailedCount = 0, isStore = false): NavGroup[] {
   const base = `/crm/clinicas/${clinicId}`;
 
   return [
@@ -71,7 +72,7 @@ export function buildClinicNavGroups(clinicId: string, statusFailedCount = 0): N
         // Guia "Bônus Full Face" (ver /crm/clinicas/[id]/bonus) — sempre
         // visível pro admin, independente do interruptor da conta (que só
         // controla a aba no Painel da CLIENTE).
-        { href: `${base}/bonus`, label: "Bônus", icon: <Gift className="h-3.5 w-3.5 shrink-0" strokeWidth={2} /> },
+        ...(isStore ? [] : [{ href: `${base}/bonus`, label: "Bônus", icon: <Gift className="h-3.5 w-3.5 shrink-0" strokeWidth={2} /> }]),
       ],
     },
     {

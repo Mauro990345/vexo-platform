@@ -66,6 +66,7 @@ export default async function PainelPage() {
               }}
               today={today}
               last7Days={last7Days}
+              isStore={clinic.accountType === "STORE"}
             />
 
             <div className="flex gap-2">

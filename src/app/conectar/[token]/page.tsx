@@ -143,6 +143,7 @@ export default async function ConectarPage({
       clinic: {
         select: {
           name: true,
+          accountType: true,
           instagramAccount: { select: { needsReconnectAt: true } },
           googleCalendarAccount: { select: { needsReconnectAt: true } },
           whatsappCloudAccount: { select: { id: true } },
@@ -167,7 +168,9 @@ export default async function ConectarPage({
     instagram: Boolean(bundle.clinic.instagramAccount && !bundle.clinic.instagramAccount.needsReconnectAt),
     "google-calendar": Boolean(bundle.clinic.googleCalendarAccount && !bundle.clinic.googleCalendarAccount.needsReconnectAt),
   };
-  const channelLinks = BUNDLE_CHANNEL_ORDER.map((channel) => {
+  // Loja não tem agenda: o bloco do Google Calendar não aparece (o link dele continua existindo, só oculto).
+  const isStore = bundle.clinic.accountType === "STORE";
+  const channelLinks = BUNDLE_CHANNEL_ORDER.filter((channel) => !(isStore && channel === "google-calendar")).map((channel) => {
     const link = bundle.links.find((l) => l.channel === channel) ?? null;
     return { channel, copy: CHANNEL_COPY[channel], link, connected: Boolean(link?.usedAt) || accountConnected[channel] };
   });
@@ -209,7 +212,9 @@ export default async function ConectarPage({
         </p>
       )}
 
-      <h2 className="text-base font-semibold">Conectar Instagram + Google Calendar + WhatsApp oficial</h2>
+      <h2 className="text-base font-semibold">
+        {isStore ? "Conectar Instagram + WhatsApp oficial" : "Conectar Instagram + Google Calendar + WhatsApp oficial"}
+      </h2>
       <p className="mt-2 text-sm text-vexo-muted">
         {allDone
           ? "Tudo conectado! Pode fechar esta página."

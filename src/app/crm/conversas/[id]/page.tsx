@@ -155,7 +155,7 @@ export default async function ConversationDetailPage({ params }: { params: { id:
           )}
         </div>
 
-        {appointment && (
+        {appointment && conversation.clinic.accountType !== "STORE" && (
           // Somente leitura de propósito: mudar comparecimento (Compareceu/
           // Faltou) ou cancelar é responsabilidade exclusiva da secretária
           // da clínica, feita diretamente com o lead (pelo Painel dela, ou

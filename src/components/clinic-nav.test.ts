@@ -47,4 +47,10 @@ describe("buildClinicNavGroups — grupo 'Status' de volta, com badge por clíni
       "Bônus",
     ]);
   });
+
+  it("conta Loja: sem o item 'Bônus' (Full Face é de clínica)", () => {
+    const labels = buildClinicNavGroups("clinic-1", 0, true).flatMap((g) => g.items.map((i) => i.label));
+    expect(labels).not.toContain("Bônus");
+    expect(buildClinicNavGroups("clinic-1").flatMap((g) => g.items.map((i) => i.label))).toContain("Bônus");
+  });
 });
