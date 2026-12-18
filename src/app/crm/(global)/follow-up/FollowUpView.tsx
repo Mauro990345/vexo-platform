@@ -235,7 +235,9 @@ function StepList({
 // clínica (/crm/clinicas/[id]/follow-up), já que é a mesma configuração
 // (FollowUpStep/FollowUpSettings não têm clinicId, é compartilhada por
 // todas as clínicas) — só muda a sidebar em volta, não o conteúdo.
-export async function FollowUpView() {
+// isStore: na Loja só aparece o que serve pra venda (quem parou de responder). Os grupos de clínica
+// do "Cards do Painel" ficam só ocultos (class hidden) — continuam no mesmo <form>, então salvar não apaga os textos deles.
+export async function FollowUpView({ isStore = false }: { isStore?: boolean } = {}) {
   const [silenceSteps, noShowSteps, settings, noShowCardSettings, neverScheduledCardSettings, reactivationMessagesConfig, hotLeadMessagesConfig] =
     await Promise.all([
       prisma.followUpStep.findMany({ where: { trigger: "SILENCE" }, orderBy: { order: "asc" } }),
@@ -290,8 +292,9 @@ export async function FollowUpView() {
             content: (
               <section>
                 <p className="text-xs text-vexo-muted">
-                  Dispara automaticamente se o lead sumir antes de agendar — depois do
-                  agendamento, quem assume é a sequência de não-compareceu.
+                  {isStore
+                    ? "Dispara automaticamente se o lead sumir no meio da conversa."
+                    : "Dispara automaticamente se o lead sumir antes de agendar — depois do agendamento, quem assume é a sequência de não-compareceu."}
                 </p>
 
                 <form
@@ -389,8 +392,9 @@ export async function FollowUpView() {
             content: (
               <section>
                 <p className="text-xs text-vexo-muted">
-                  Cards manuais do Painel (copiar + abrir o Instagram, ou WhatsApp direto no
-                  "Faltou") — sem envio automático. Vale pra todas as clínicas.
+                  {isStore
+                    ? "Cards manuais do Painel (copiar + abrir o Instagram) — sem envio automático. Vale pra todas as contas."
+                    : 'Cards manuais do Painel (copiar + abrir o Instagram, ou WhatsApp direto no "Faltou") — sem envio automático. Vale pra todas as clínicas.'}
                 </p>
 
                 {/* 4 grupos recolhíveis (pedido explícito) — details com o
@@ -411,7 +415,7 @@ export async function FollowUpView() {
                     numa única tela GLOBAL" — saíram de lá, entraram aqui,
                     mesmo texto/rodízio pra todas as clínicas agora. */}
                 <form action={updatePanelCardSettings} className="mt-3 space-y-2">
-                  <details name="panel-card-groups" className="group rounded-block bg-vexo-surface">
+                  <details name="panel-card-groups" className={`group rounded-block bg-vexo-surface ${isStore ? "hidden" : ""}`}>
                     {/* Texto de apoio sempre visível (pedido explícito —
                         "logo abaixo do título... também com o grupo
                         fechado") tem que ficar DENTRO de <summary>: é a
@@ -490,12 +494,12 @@ export async function FollowUpView() {
                     <summary className="flex cursor-pointer list-none flex-col gap-1 px-3 py-2.5">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="shrink-0 text-card text-vexo-muted">Não agendou</span>
+                          <span className="shrink-0 text-card text-vexo-muted">{isStore ? "Parou de responder" : "Não agendou"}</span>
                           <span className="truncate text-xs">{preview(neverScheduledCardSettings?.day2Content ?? "(texto padrão)")}</span>
                         </div>
                         <span className="shrink-0 text-card text-vexo-muted transition group-open:rotate-180">▾</span>
                       </div>
-                      <p className="text-card text-vexo-muted">{neverScheduledGroupHelp()}</p>
+                      <p className="text-card text-vexo-muted">{neverScheduledGroupHelp(isStore)}</p>
                     </summary>
                     <div className="space-y-2.5 border-t border-vexo-border px-3 pb-3 pt-2.5">
                       {/* D2/D4 (rodada atual), antes dos D10/D30/D60 já
@@ -555,7 +559,7 @@ export async function FollowUpView() {
                     </div>
                   </details>
 
-                  <details name="panel-card-groups" className="group rounded-block bg-vexo-surface">
+                  <details name="panel-card-groups" className={`group rounded-block bg-vexo-surface ${isStore ? "hidden" : ""}`}>
                     {/* Texto de apoio estático, sem dias (pedido
                         explícito desta rodada: "não colocar nenhuma
                         informação sobre a janela de ±3 dias da
@@ -597,7 +601,7 @@ export async function FollowUpView() {
                     </div>
                   </details>
 
-                  <details name="panel-card-groups" className="group rounded-block bg-vexo-surface">
+                  <details name="panel-card-groups" className={`group rounded-block bg-vexo-surface ${isStore ? "hidden" : ""}`}>
                     <summary className="flex cursor-pointer list-none flex-col gap-1 px-3 py-2.5">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-2.5">
@@ -636,7 +640,7 @@ export async function FollowUpView() {
               </section>
             ),
           },
-        ]}
+        ].filter((tab) => !(isStore && tab.id === "no-show"))}
       />
     </div>
   );

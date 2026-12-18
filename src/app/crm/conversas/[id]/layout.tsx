@@ -23,7 +23,7 @@ export default async function ConversationLayout({
 
   const conversation = await prisma.conversation.findUnique({
     where: { id: params.id },
-    select: { clinicId: true, clinic: { select: { name: true } } },
+    select: { clinicId: true, clinic: { select: { name: true, accountType: true } } },
   });
   if (!conversation) notFound();
 
@@ -43,7 +43,7 @@ export default async function ConversationLayout({
     <AppShell
       userLabel={`${session?.user.name} · ${role === "INTERNAL_ADMIN" ? "Admin" : reviewer ? "Revisor" : "Equipe"}`}
       navGroups={
-        reviewer ? buildReviewerNavGroups(conversation.clinicId) : buildClinicNavGroups(conversation.clinicId, statusFailedCount)
+        reviewer ? buildReviewerNavGroups(conversation.clinicId) : buildClinicNavGroups(conversation.clinicId, statusFailedCount, conversation.clinic.accountType === "STORE")
       }
       contextHeader={<ClinicContextHeader clinicId={conversation.clinicId} clinicName={conversation.clinic.name} accounts={accounts} />}
     >

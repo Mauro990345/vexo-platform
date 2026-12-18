@@ -96,7 +96,9 @@ export function PanelOverview({
               icon={<InstagramGlyphIcon className={MOBILE_STATUS_BADGE_SIZE} />}
               iconBg=""
             />
-            <ChannelStatusPill connected={googleConnected} label="Google Calendar" icon={<Calendar className="h-3.5 w-3.5" strokeWidth={2.5} />} iconBg="bg-blue-500" />
+            {!store && (
+              <ChannelStatusPill connected={googleConnected} label="Google Calendar" icon={<Calendar className="h-3.5 w-3.5" strokeWidth={2.5} />} iconBg="bg-blue-500" />
+            )}
             <ChannelStatusPill connected={whatsappConnected} label="WhatsApp" icon={<WhatsAppGlyphIcon className={MOBILE_STATUS_BADGE_SIZE} />} iconBg="" />
           </div>
         </div>

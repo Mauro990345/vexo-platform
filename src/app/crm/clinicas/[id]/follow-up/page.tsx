@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 export default async function ClinicFollowUpPage({ params }: { params: { id: string } }) {
   await requireInternalSession();
 
-  const clinic = await prisma.clinic.findUnique({ where: { id: params.id }, select: { id: true } });
+  const clinic = await prisma.clinic.findUnique({ where: { id: params.id }, select: { id: true, accountType: true } });
   if (!clinic) notFound();
 
-  return <FollowUpView />;
+  return <FollowUpView isStore={clinic.accountType === "STORE"} />;
 }

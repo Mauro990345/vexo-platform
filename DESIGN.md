@@ -325,6 +325,16 @@ Mesmo `ClientPanelView`/`PanelOverview` do Painel do cliente, com `store`:
   20 por vez com "Ver mais" (`Button ghost sm`).
 - Sem aba "Bônus Full Face". Painel das clínicas inalterado.
 
+## Conta Loja sem agenda (`accountType = STORE`)
+
+Na Loja, tudo que é de agenda/clínica fica só oculto na interface (dados e automações intactos):
+Conexões sem card do Google Calendar (grid de 2), link combinado "Instagram + WhatsApp", sem pill do
+Google no Painel, menu sem "Bônus", Automações sem lembretes/prazos de retorno/Quente/Bônus,
+Follow-up sem a aba "Não compareceu" e com "Cards do Painel" mostrando só "Parou de responder",
+Agente de IA sem "Configurações auxiliares", Pipeline sem a coluna "Agendado" e sem métricas de
+agenda, lista de Contas sem Calendar/Agendados/Compareceram/Faltas. Campos de formulário ocultos
+usam `hidden` (continuam no `<form>`) pra salvar não apagar valores.
+
 ## Follow-up (tela piloto do mesmo padrão visual do Painel — aguardando aprovação no celular)
 `FollowUpView.tsx` é uma tela de CONFIGURAÇÃO (textos/prazos das sequências automáticas e dos
 cards manuais), sem nenhuma lista de pacientes/agendamentos — diferente do Painel, aqui não existem

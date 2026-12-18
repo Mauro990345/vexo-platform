@@ -18,6 +18,7 @@ export function ClinicMetricsCard({
   connections,
   today,
   last7Days,
+  isStore = false,
 }: {
   name: string;
   href?: string;
@@ -30,6 +31,8 @@ export function ClinicMetricsCard({
   };
   today: PeriodMetrics;
   last7Days: PeriodMetrics;
+  // Loja: sem agenda — some o badge do Calendar e as métricas de agendamento/comparecimento/falta.
+  isStore?: boolean;
 }) {
   const content = (
     <div className="rounded-2xl border border-vexo-border bg-vexo-surface p-3 transition hover:border-vexo-borderStrong sm:p-4">
@@ -49,7 +52,7 @@ export function ClinicMetricsCard({
               connected={connections.instagramConnected}
               label={connections.instagramConnected ? `@${connections.instagramUsername ?? "conectado"}` : "Instagram"}
             />
-            <ConnectionBadge connected={connections.calendarConnected} label="Calendar" />
+            {!isStore && <ConnectionBadge connected={connections.calendarConnected} label="Calendar" />}
             {connections.whatsappConnected !== undefined && (
               <ConnectionBadge connected={connections.whatsappConnected} label="WhatsApp" />
             )}
@@ -69,7 +72,7 @@ export function ClinicMetricsCard({
                 <ResponseRateRing value={today.responseRate} />
               </div>
             </div>
-            <StatCard label="Agendados" value={String(today.scheduled)} />
+            {!isStore && <StatCard label="Agendados" value={String(today.scheduled)} />}
           </div>
         </div>
 
@@ -80,8 +83,8 @@ export function ClinicMetricsCard({
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             <StatCard label="Abordados" value={String(last7Days.approached)} />
             <StatCard label="Responderam" value={String(last7Days.responded)} />
-            <StatCard label="Compareceram" value={String(last7Days.completed)} />
-            <StatCard label="Faltas" value={String(last7Days.noShow)} />
+            {!isStore && <StatCard label="Compareceram" value={String(last7Days.completed)} />}
+            {!isStore && <StatCard label="Faltas" value={String(last7Days.noShow)} />}
           </div>
         </div>
       </div>

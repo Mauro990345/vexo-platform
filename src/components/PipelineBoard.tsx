@@ -93,9 +93,12 @@ function currentSelectionType(): "None" | "Caret" | "Range" {
 export function PipelineBoard({
   clinicId,
   initialSnapshot,
+  isStore = false,
 }: {
   clinicId: string;
   initialSnapshot: PipelineSnapshot;
+  // Loja: sem agenda — some a coluna "Agendado" e as métricas de agendamento/comparecimento.
+  isStore?: boolean;
 }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const snapshotRef = useRef(snapshot);
@@ -219,6 +222,8 @@ export function PipelineBoard({
             </span>
             <span className="truncate text-card font-medium text-vexo-muted">{formatPercent(responseRate)}</span>
           </div>
+          {!isStore && (
+          <>
           <div className="flex min-w-[160px] flex-1 items-center gap-2 px-3 py-1.5">
             <span className="inline-block max-w-full shrink-0 truncate rounded-sm bg-white/10 px-1.5 py-0.5 text-caption font-normal text-vexo-fg">
               Agendados
@@ -231,6 +236,8 @@ export function PipelineBoard({
             </span>
             <span className="truncate text-card font-medium text-vexo-muted">{formatPercent(attendanceRate)}</span>
           </div>
+          </>
+          )}
         </div>
       </div>
 
@@ -240,7 +247,7 @@ export function PipelineBoard({
           rola verticalmente é a página toda. */}
       <div className="overflow-x-auto pb-2">
         <div className="flex items-start gap-3">
-          {PIPELINE_COLUMNS.map((col) => {
+          {PIPELINE_COLUMNS.filter((col) => !(isStore && col.status === "SCHEDULED")).map((col) => {
             const items = byStatus[col.status] ?? [];
             const tint = columnTint(col.status);
             return (

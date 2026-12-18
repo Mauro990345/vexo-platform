@@ -201,6 +201,8 @@ export default async function ClinicConexoesPage({
   // linha continua existindo (googleConnected fica true), mas o token
   // morreu de verdade; só reconectar de novo (novo OAuth) limpa isto.
   const googleNeedsReconnect = Boolean(clinic.googleCalendarAccount?.needsReconnectAt);
+  // Loja não tem agenda: sem card do Google Calendar e link combinado só com Instagram + WhatsApp.
+  const isStore = clinic.accountType === "STORE";
 
   // Link pendente (não usado, não expirado) por canal — se existir, o card
   // correspondente mostra "Cancelar" no lugar de "Conectar" (ver
@@ -225,7 +227,7 @@ export default async function ClinicConexoesPage({
   // Link combinado (Instagram + Google Calendar numa página só) — só faz
   // sentido oferecer enquanto pelo menos um dos dois ainda não está
   // conectado; com os dois já conectados, não tem mais o que combinar.
-  const bothChannelsConnected = instagramConnected && googleConnected;
+  const bothChannelsConnected = instagramConnected && (isStore || googleConnected);
   const pendingBundle = bothChannelsConnected
     ? null
     : await prisma.connectionBundle.findFirst({
@@ -271,20 +273,21 @@ export default async function ClinicConexoesPage({
           <div>
             <p className="text-sm font-semibold">Onboarding remoto do cliente</p>
             <p className="mt-0.5 text-xs text-vexo-muted">
-              Um link só, pro cliente conectar Instagram e Google Calendar na mesma página, sem
-              precisar de acesso ao CRM.
+              {isStore
+                ? "Um link só, pro cliente conectar Instagram e WhatsApp na mesma página, sem precisar de acesso ao CRM."
+                : "Um link só, pro cliente conectar Instagram e Google Calendar na mesma página, sem precisar de acesso ao CRM."}
             </p>
           </div>
-          <ConnectionBundleButton clinicId={clinic.id} pendingToken={pendingBundle?.token ?? null} />
+          <ConnectionBundleButton clinicId={clinic.id} pendingToken={pendingBundle?.token ?? null} isStore={isStore} />
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className={`grid gap-2 ${isStore ? "grid-cols-2" : "grid-cols-3"}`}>
         <ConnectionCard
           icon={<WhatsAppGlyphIcon className="h-5 w-5" />}
           iconBg=""
           name="WhatsApp"
-          description="Avisa a secretária sobre atendimento humano."
+          description={isStore ? "Avisa o vendedor sobre atendimento humano." : "Avisa a secretária sobre atendimento humano."}
           connected={whatsappStatus === "open"}
           statusLabel={WHATSAPP_STATUS_LABELS[whatsappStatus]}
           statusDot={WHATSAPP_STATUS_DOT[whatsappStatus]}
@@ -312,6 +315,7 @@ export default async function ClinicConexoesPage({
           }
           readOnly={readOnly}
         />
+        {!isStore && (
         <ConnectionCard
           icon={<Calendar className="h-3 w-3" strokeWidth={2} />}
           iconBg="bg-blue-500"
@@ -332,6 +336,7 @@ export default async function ClinicConexoesPage({
           }
           readOnly={readOnly}
         />
+        )}
       </div>
 
       {/* WhatsApp oficial (Cloud API/Coexistência) — caminho NOVO e

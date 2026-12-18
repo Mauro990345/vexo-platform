@@ -102,8 +102,9 @@ export default async function ClinicAiAgentPage({ params }: { params: { id: stri
                           Prompt de conversação da IA
                         </label>
                         <HelpTip label="Prompt de conversação da IA">
-                          Define como a IA conversa com o lead desta clínica, além do vídeo e da frase de
-                          confirmação de agendamento.
+                          {isStoreAccount
+                            ? "Define como a IA conversa com o lead desta conta."
+                            : "Define como a IA conversa com o lead desta clínica, além do vídeo e da frase de confirmação de agendamento."}
                         </HelpTip>
                       </div>
                       <PromptTextarea
@@ -114,7 +115,9 @@ export default async function ClinicAiAgentPage({ params }: { params: { id: stri
                       />
                     </div>
 
-                    <div className="space-y-2 border-t border-vexo-border pt-3">
+                    {/* Loja: sequência de confirmação de agendamento não existe — só oculta (class hidden), os campos
+                        continuam no form, então salvar não apaga nada. */}
+                    <div className={`space-y-2 border-t border-vexo-border pt-3 ${isStoreAccount ? "hidden" : ""}`}>
                       <div className="relative flex items-center gap-1">
                         <h3 className="text-caption font-medium uppercase tracking-wide text-vexo-muted">
                           Configurações auxiliares
