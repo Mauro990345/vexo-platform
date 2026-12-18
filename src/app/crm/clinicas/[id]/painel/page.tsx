@@ -81,6 +81,7 @@ export default async function ClinicPainelPage({
         isReviewer ? undefined : <ClientAccessModal clinicId={params.id} initialLink={initialLink} initialFilaLink={initialFilaLink} />
       }
       readOnly={isReviewer}
+      conversationBasePath="/crm/conversas"
     />
   );
 }

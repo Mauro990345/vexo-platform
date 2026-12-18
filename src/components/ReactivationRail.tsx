@@ -120,6 +120,8 @@ export type ReactivationRailProps = {
   // de verdade continua no servidor (as actions passadas aqui já exigem
   // requireInternalSession, que barra o Revisor).
   readOnly?: boolean;
+  // Painel da Loja mostra só os cards "Parou de responder" sob esse título.
+  title?: string;
 };
 
 export function ReactivationRail({
@@ -132,6 +134,7 @@ export function ReactivationRail({
   neverScheduledToggleAction = toggleNeverScheduledCardSentClientAction,
   returnMetric,
   readOnly,
+  title = "Para fazer hoje",
 }: ReactivationRailProps) {
   const [localCards, setLocalCards] = useState(cards);
   useEffect(() => setLocalCards(cards), [cards]);
@@ -381,7 +384,7 @@ export function ReactivationRail({
           cabeçalhos de coluna visualmente diferentes. */}
       <div className="flex items-center gap-2">
         <span className="h-2 w-2 shrink-0 rounded-full bg-vexo-accent" />
-        <h2 className="text-sm font-semibold">Para fazer hoje · {pendingCount}</h2>
+        <h2 className="text-sm font-semibold">{title} · {pendingCount}</h2>
       </div>
       {shouldShowReactivationReturnLine(returnMetric) && returnMetric && (
         <p className="mt-0.5 text-caption text-vexo-muted">{formatReactivationReturnLine(returnMetric.sent, returnMetric.returned)}</p>

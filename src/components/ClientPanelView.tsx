@@ -13,6 +13,8 @@ import { getNeverScheduledCards } from "@/lib/never-scheduled-cards";
 import { mergePanelCards } from "@/lib/panel-cards";
 import { groupAppointmentsForPanel } from "@/lib/panel-appointments";
 import type { ToggleHotLeadCardSentResult } from "@/lib/hot-lead-cards";
+import { StoreTransferredList, type StoreTransferredItem } from "@/components/StoreTransferredList";
+import { formatTimeAgo, transferInterest } from "@/lib/store-panel";
 
 // Condição pra mostrar as abas "Painel / Bônus Full Face" — só a conta
 // (Clinic.fullFaceBonusEnabled). Pura e exportada de propósito (testável
@@ -91,6 +93,7 @@ export async function ClientPanelView({
   bonusHref,
   abordagemHref,
   readOnly,
+  conversationBasePath,
 }: {
   clinicId: string;
   week?: string;
@@ -140,6 +143,9 @@ export async function ClientPanelView({
   // /crm/painel-cliente/[id] (preview do admin) continuam sem passar nada
   // (undefined = false), comportamento 100% inalterado.
   readOnly?: boolean;
+  // Painel da Loja: linha de "Transferidos" abre a conversa (só no CRM —
+  // /dashboard não tem tela de conversa, cai no perfil do Instagram).
+  conversationBasePath?: string;
 }) {
   const now = new Date();
   const todayStart = startOfDay(now);
@@ -157,6 +163,7 @@ export async function ClientPanelView({
         googleCalendarAccount: { select: { id: true } },
         reactivationConfig: { select: { availablePeriods: true } },
         fullFaceBonusEnabled: true,
+        accountType: true,
       },
     }),
     // Cada período já sai emparelhado com suas próprias métricas (em vez de
@@ -223,7 +230,47 @@ export async function ClientPanelView({
     }),
   ]);
 
-  const panelCards = mergePanelCards({ hotLeadCards, noShowCards, reactivationCards, neverScheduledCards });
+  const isStore = clinic.accountType === "STORE";
+  const allPanelCards = mergePanelCards({ hotLeadCards, noShowCards, reactivationCards, neverScheduledCards });
+  // Loja: só "Parou de responder" (= cards "Não agendou"); os demais follow-ups seguem rodando, só não aparecem.
+  const panelCards = isStore ? allPanelCards.filter((c) => c.kind === "NEVER_SCHEDULED") : allPanelCards;
+
+  // "Pediram orçamento / vendedor" = alerta de lead qualificado entregue ao vendedor (qualifiedLeadAlertSentAt).
+  let storePeriods = periods;
+  let transferredItems: StoreTransferredItem[] = [];
+  if (isStore) {
+    const [counts, transferred] = await Promise.all([
+      Promise.all(
+        PANEL_PERIODS.map((p) =>
+          prisma.conversation.count({
+            where: { clinicId, qualifiedLeadAlertSentAt: { gte: addDays(todayStart, -(p.days - 1)), lt: addDays(todayStart, 1) } },
+          })
+        )
+      ),
+      prisma.conversation.findMany({
+        where: { clinicId, qualifiedLeadAlertSentAt: { not: null } },
+        include: { lead: true },
+        orderBy: { qualifiedLeadAlertSentAt: "desc" },
+        // shortcut: lista corta em 200 transferidos; paginar no servidor se alguma loja passar disso.
+        take: 200,
+      }),
+    ]);
+    storePeriods = periods.map((p, i) => ({ ...p, metrics: { ...p.metrics, transferred: counts[i] ?? 0 } }));
+    transferredItems = transferred.map((conv) => {
+      const { primary, handle } = leadDisplayParts(conv.lead, null);
+      const ig = conv.lead.igUsername;
+      return {
+        conversationId: conv.id,
+        primary,
+        handle,
+        profilePictureUrl: conv.lead.profilePictureUrl,
+        interest: transferInterest(conv.needsHumanReason),
+        timeAgo: formatTimeAgo(conv.qualifiedLeadAlertSentAt ?? now, now),
+        href: conversationBasePath ? `${conversationBasePath}/${conv.id}` : ig ? `https://www.instagram.com/${ig}/` : null,
+        external: !conversationBasePath && Boolean(ig),
+      };
+    });
+  }
   const availableReturnPeriods = clinic.reactivationConfig?.availablePeriods ?? [...RETURN_PERIOD_OPTIONS];
   const lockedReturnPeriodAppointmentIds = new Set(sentReactivationSlots.map((s) => s.appointmentId));
   // Pedido explícito: "Compareceu" só fica visível aqui por
@@ -264,6 +311,8 @@ export async function ClientPanelView({
     };
   });
 
+  const showBonusTab = !isStore && shouldShowClientBonusTab(bonusHref, clinic.fullFaceBonusEnabled);
+
   const weekNav = {
     prevHref: `${base}?week=${toDateParam(addDays(weekStart, -7))}`,
     todayHref: base,
@@ -274,11 +323,11 @@ export async function ClientPanelView({
   return (
     <div className={standalone ? "min-h-screen bg-vexo-bg px-4 pt-4 pb-6 sm:px-8 sm:pt-6 sm:pb-8" : undefined}>
       <div className={standalone ? "mx-auto max-w-6xl" : undefined}>
-        {(shouldShowClientBonusTab(bonusHref, clinic.fullFaceBonusEnabled) || abordagemHref) && (
+        {(showBonusTab || abordagemHref) && (
           <ClientPanelTabs
             active="painel"
             panelHref={base}
-            bonusHref={shouldShowClientBonusTab(bonusHref, clinic.fullFaceBonusEnabled) ? bonusHref : undefined}
+            bonusHref={showBonusTab ? bonusHref : undefined}
             abordagemHref={abordagemHref}
           />
         )}
@@ -290,7 +339,8 @@ export async function ClientPanelView({
           googleConnected={Boolean(clinic.googleCalendarAccount)}
           whatsappConnected={clinic.whatsappStatus === "open"}
           headerAction={headerAction}
-          periods={periods}
+          periods={storePeriods}
+          store={isStore}
           returnPeriods={returnPeriods}
           weekNav={weekNav}
           dailyApproached={dailyApproached}
@@ -303,6 +353,9 @@ export async function ClientPanelView({
           neverScheduledToggleAction={neverScheduledCardSentAction}
           readOnly={readOnly}
           rightColumn={
+            isStore ? (
+              <StoreTransferredList items={transferredItems} />
+            ) : (
             <PanelAppointmentsColumn
               upcoming={upcoming}
               awaitingResponse={awaitingResponse}
@@ -313,6 +366,7 @@ export async function ClientPanelView({
               returnPeriodAction={returnPeriodAction}
               readOnly={readOnly}
             />
+            )
           }
         />
       </div>

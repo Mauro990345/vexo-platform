@@ -313,6 +313,18 @@ Dois ajustes finos pedidos depois de aprovar a barra única da rodada 4:
   independente do `--vexo-success` semântico/customizável.
 Verificado visualmente (screenshot do card renderizado com o CSS real do app) antes de fechar.
 
+## Painel da Loja (contas `accountType = STORE`)
+
+Mesmo `ClientPanelView`/`PanelOverview` do Painel do cliente, com `store`:
+- Faixa de 3 métricas (`grid-cols-3`, mesmo `MetricCard bare`): Abordados, Em conversa,
+  "Pediram orçamento / vendedor" (destaque). Sem Agendaram/Compareceram.
+- Coluna esquerda: `ReactivationRail` com `title="Parou de responder"`, só cards "Não agendou",
+  sem a linha de retorno.
+- Coluna direita: `StoreTransferredList` ("Transferidos · N") no lugar de "Agendamentos"/"Histórico";
+  linhas no mesmo estilo das linhas de agendamento (`rounded-control`, `p-block`, `LeadAvatar`),
+  20 por vez com "Ver mais" (`Button ghost sm`).
+- Sem aba "Bônus Full Face". Painel das clínicas inalterado.
+
 ## Follow-up (tela piloto do mesmo padrão visual do Painel — aguardando aprovação no celular)
 `FollowUpView.tsx` é uma tela de CONFIGURAÇÃO (textos/prazos das sequências automáticas e dos
 cards manuais), sem nenhuma lista de pacientes/agendamentos — diferente do Painel, aqui não existem
