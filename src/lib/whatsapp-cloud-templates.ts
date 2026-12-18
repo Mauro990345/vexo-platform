@@ -101,6 +101,14 @@ export function sanitizeTemplateParam(value: string | null | undefined, maxLengt
   return clean.length > maxLength ? `${clean.slice(0, maxLength - 1).trimEnd()}…` : clean;
 }
 
+// {{resumo}} do aviso ao vendedor: o motivo registrado pela IA ou, sem ele,
+// as últimas 3 mensagens do lead — numa linha só, limpo e cortado no fim.
+export const LEAD_ALERT_SUMMARY_MAX = 300;
+export function buildLeadAlertSummary(reason: string | null | undefined, recentMessages: { sender: string; content: string }[]): string {
+  const leadLines = recentMessages.filter((m) => m.sender === "LEAD").slice(-3).map((m) => m.content);
+  return sanitizeTemplateParam(reason?.trim() || leadLines.join(" / "), LEAD_ALERT_SUMMARY_MAX);
+}
+
 // Corpo da requisição de envio de um modelo com parâmetros nomeados.
 export function buildCloudTemplateBody(to: string, message: CloudTemplateMessage): Record<string, unknown> {
   return {
@@ -220,7 +228,32 @@ export async function submitWhatsappCloudTemplates(clinicId: string): Promise<{ 
       errors.push(`${t.label}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  await prisma.whatsappCloudAccount.update({
+    where: { id: account.id },
+    data: { templatesSubmittedAt: new Date(), templatesError: errors.length ? errors.join("\n") : null },
+  });
   return { created, errors };
+}
+
+// Worker (a cada minuto): cria os modelos nas contas recém-conectadas (ou
+// reconectadas). Uma tentativa por conexão — erro fica na tela WhatsApp
+// oficial e o botão "Enviar modelos para aprovação" tenta de novo; nunca em loop.
+export async function submitPendingWhatsappCloudTemplates(): Promise<{ accounts: number }> {
+  const pending = await prisma.whatsappCloudAccount.findMany({ where: { templatesSubmittedAt: null }, select: { id: true, clinicId: true } });
+  for (const account of pending) {
+    try {
+      await submitWhatsappCloudTemplates(account.clinicId);
+    } catch (err) {
+      // Falhou antes de chegar à Meta (ex.: token ilegível): marca mesmo assim, pra não repetir a cada minuto.
+      await prisma.whatsappCloudAccount
+        .update({
+          where: { id: account.id },
+          data: { templatesSubmittedAt: new Date(), templatesError: err instanceof Error ? err.message : String(err) },
+        })
+        .catch((updateErr) => console.error("[vexo:whatsapp-cloud] Falha ao gravar erro dos modelos:", updateErr));
+    }
+  }
+  return { accounts: pending.length };
 }
 
 // ---------------------------------------------------------------------------

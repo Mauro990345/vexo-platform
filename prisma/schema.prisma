@@ -2237,6 +2237,12 @@ model WhatsappCloudAccount {
   historySyncRequestedAt  DateTime?
   setupError              String?   @db.Text
 
+  // Modelos dos envios automáticos (ver whatsapp-cloud-templates.ts): quando o
+  // VEXO tentou criá-los nesta conta (null = ainda não, o worker faz em até 1
+  // min) e o erro da Meta, se houve. Reconectar zera, pra tentar de novo.
+  templatesSubmittedAt DateTime?
+  templatesError       String?   @db.Text
+
   connectedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

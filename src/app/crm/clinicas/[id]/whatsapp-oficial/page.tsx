@@ -162,7 +162,7 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
                 <summary className="cursor-pointer list-none text-vexo-muted underline decoration-dotted">
                   {templatesError
                     ? "modelos: erro"
-                    : `modelos ${templates.filter((t) => t.status === "APPROVED").length}/${CLOUD_TEMPLATES.length}`}
+                    : `modelos ${templates.filter((t) => t.status === "APPROVED").length}/${CLOUD_TEMPLATES.length}${account.templatesError ? " · erro" : ""}`}
                 </summary>
                 <div className="absolute right-0 z-10 mt-1 w-[26rem] max-w-[90vw] space-y-1 rounded-block border border-vexo-border bg-vexo-surface p-block text-vexo-fg shadow-xl">
                   <p className="text-vexo-muted">
@@ -173,6 +173,12 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
                     <p className="truncate text-vexo-error" title={templatesError}>
                       {templatesError}
                     </p>
+                  )}
+                  {!account.templatesSubmittedAt && (
+                    <p className="text-vexo-muted">O VEXO envia os modelos para aprovação sozinho em até 1 minuto.</p>
+                  )}
+                  {account.templatesError && (
+                    <p className="whitespace-pre-line text-vexo-error">Erro ao enviar para aprovação: {account.templatesError}</p>
                   )}
                   <ul className="divide-y divide-vexo-border">
                     {CLOUD_TEMPLATES.map((t) => {

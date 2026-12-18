@@ -10,6 +10,7 @@ import { refreshLeadProfilePictures } from "@/lib/lead-profile-picture-backfill"
 import { refreshClinicProfilePictures } from "@/lib/clinic-profile-picture-backfill";
 import { processAttendanceConfirmationTimeouts, processSellerTransferTimeouts } from "@/lib/conversation-pipeline";
 import { refreshAllInstagramTokens } from "@/lib/instagram-token-refresh";
+import { submitPendingWhatsappCloudTemplates } from "@/lib/whatsapp-cloud-templates";
 
 // Worker de background do VEXO — processo separado (serviço próprio no
 // Railway) que compartilha o mesmo banco Postgres da aplicação web.
@@ -32,6 +33,7 @@ const ATTENDANCE_CONFIRMATION_TIMEOUT_INTERVAL_MS = 3 * 60 * 1000;
 const SELLER_TRANSFER_TIMEOUT_INTERVAL_MS = 30 * 60 * 1000;
 const CLINIC_REPORTS_INTERVAL_MS = 15 * 60 * 1000;
 const INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const WHATSAPP_CLOUD_TEMPLATES_INTERVAL_MS = 60 * 1000;
 
 // Alarme de atraso cumulativo — ver diagnóstico de capacidade (avaliação de
 // escala pra 100 clínicas): node-cron não tem proteção nenhuma contra
@@ -148,6 +150,12 @@ cron.schedule(
 // instante UTC de sempre, nenhuma conversão de fuso acontece neste nível.
 cron.schedule("*/15 * * * *", () => runSafely("processClinicReports", processClinicReports, CLINIC_REPORTS_INTERVAL_MS));
 
+// Modelos do WhatsApp oficial nas contas recém-conectadas (ver
+// submitPendingWhatsappCloudTemplates) — também roda no start, pegando quem já estava conectado.
+cron.schedule("* * * * *", () =>
+  runSafely("submitPendingWhatsappCloudTemplates", submitPendingWhatsappCloudTemplates, WHATSAPP_CLOUD_TEMPLATES_INTERVAL_MS)
+);
+
 // Backfill do @ do Instagram (Lead.igUsername) pra leads que já existiam
 // antes desse lookup existir (ver comentário grande em
 // lead-username-backfill.ts) — a cada 10 minutos, lote pequeno por ciclo,
@@ -196,6 +204,7 @@ cron.schedule(
 
 // Roda uma primeira vez imediatamente ao subir, para não esperar o primeiro tick.
 runSafely("dispatchDueMessages", dispatchDueMessages, DISPATCH_INTERVAL_MS);
+runSafely("submitPendingWhatsappCloudTemplates", submitPendingWhatsappCloudTemplates, WHATSAPP_CLOUD_TEMPLATES_INTERVAL_MS);
 // Mesmo motivo do dispatch acima — não esperar até 24h pra ver o primeiro
 // resultado depois de um deploy novo (ex: contas existentes sem
 // tokenExpiresAt salvo, que precisam do backfill via debug_token).
