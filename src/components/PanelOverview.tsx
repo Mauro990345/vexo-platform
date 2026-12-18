@@ -15,7 +15,7 @@ import { ReactivationRail, type ReactivationRailProps } from "@/components/React
 export type PeriodOption = {
   days: number;
   label: string;
-  metrics: { approached: number; responded: number; scheduled: number };
+  metrics: { approached: number; responded: number; scheduled: number; transferred?: number };
   attendance: { attended: number; pastDue: number };
 };
 export type ReturnPeriodStat = { days: number; label: string; sent: number; returned: number };
@@ -45,6 +45,7 @@ export function PanelOverview({
   weekNav,
   dailyApproached,
   rightColumn,
+  store = false,
   ...railProps
 }: {
   clinicName: string;
@@ -58,6 +59,8 @@ export function PanelOverview({
   weekNav: WeekNav;
   dailyApproached: number[];
   rightColumn: ReactNode;
+  // Conta Loja: sem agendamento/comparecimento — 3 contadores e o rail vira "Parou de responder".
+  store?: boolean;
 } & Omit<ReactivationRailProps, "returnMetric" | "cards"> & { cards: ReactivationRailProps["cards"] }) {
   const [days, setDays] = useState(periods[0]?.days);
   const [weekOpen, setWeekOpen] = useState(false);
@@ -122,6 +125,19 @@ export function PanelOverview({
           container em volta, não de cada métrica — por isso não uso o
           componente Card aqui (ele sempre inclui seu próprio padding,
           que entraria em conflito com a divisão por linha). */}
+      {store ? (
+        <div className="grid grid-cols-3 divide-x divide-vexo-border rounded-block border border-vexo-border bg-vexo-surface2">
+          <div className="px-3 py-2.5">
+            <MetricCard label="Abordados" value={String(current.metrics.approached)} bare />
+          </div>
+          <div className="px-3 py-2.5">
+            <MetricCard label="Em conversa" value={String(current.metrics.responded)} bare />
+          </div>
+          <div className="px-3 py-2.5">
+            <MetricCard label="Pediram orçamento / vendedor" value={String(current.metrics.transferred ?? 0)} bare highlight />
+          </div>
+        </div>
+      ) : (
       <div className="grid grid-cols-2 divide-x divide-vexo-border rounded-block border border-vexo-border bg-vexo-surface2 sm:grid-cols-4 [&>*:nth-child(n+3)]:border-t [&>*:nth-child(n+3)]:border-vexo-border sm:[&>*:nth-child(n+3)]:border-t-0">
         <div className="px-3 py-2.5">
           <MetricCard label="Abordados" value={String(current.metrics.approached)} bare />
@@ -136,6 +152,7 @@ export function PanelOverview({
           <MetricCard label="Compareceram" value={String(current.attendance.attended)} bare />
         </div>
       </div>
+      )}
 
       {/* Navegação de semana + gráfico "Abordagens por dia" (item 3) —
           deixam de ser um bloco fixo: viram um link discreto que abre o
@@ -171,7 +188,7 @@ export function PanelOverview({
           só no celular (sem `lg:grid-cols`, empilha). */}
       <div className="grid gap-4 lg:grid-cols-[55fr_45fr]">
         <div className="min-w-0">
-          <ReactivationRail {...railProps} returnMetric={currentReturn} />
+          {store ? <ReactivationRail {...railProps} title="Parou de responder" /> : <ReactivationRail {...railProps} returnMetric={currentReturn} />}
         </div>
         <div className="min-w-0">{rightColumn}</div>
       </div>

@@ -43,6 +43,7 @@ export default async function ClientPanelPreviewPage({
       clinicId={clinic.id}
       week={searchParams.week}
       base={`/crm/painel-cliente/${clinic.id}`}
+      conversationBasePath="/crm/conversas"
       noShowAction={setAppointmentAttendanceAction}
       returnPeriodAction={setAppointmentReturnPeriodAction}
       reactivationSentAction={toggleReactivationCardSentAction}
