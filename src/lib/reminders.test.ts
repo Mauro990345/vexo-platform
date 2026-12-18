@@ -13,6 +13,7 @@ vi.mock("@/lib/prisma", () => ({
     reminderLog: { create: (...args: unknown[]) => reminderLogCreateMock(...args) },
     conversation: { findFirst: (...args: unknown[]) => conversationFindFirstMock(...args) },
     message: { create: (...args: unknown[]) => messageCreateMock(...args) },
+    $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
   },
 }));
 
@@ -524,5 +525,56 @@ describe("processReminders — nunca antes das 7h de Brasília", () => {
     expect(reminderLogCreateMock).toHaveBeenCalledWith({
       data: { appointmentId: "appt-1", hoursBefore: 12, channel: "instagram" },
     });
+  });
+});
+
+describe("processReminders — conta com WhatsApp oficial", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    reminderLogCreateMock.mockResolvedValue({});
+    messageCreateMock.mockResolvedValue({});
+    conversationFindFirstMock.mockResolvedValue({ id: "conv-1" });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function cloudAppointment() {
+    return buildAppointment({
+      clinic: {
+        name: "Clínica Bela Vida",
+        address: "Rua A, 1",
+        reminderConfig: { hoursBefore: [24], firstMessageTemplate: null, secondMessageTemplate: null },
+        instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
+        whatsappCloudAccount: { id: "cloud-1" },
+      },
+    });
+  }
+
+  it("enfileira o modelo de lembrete pelo oficial, grava o ReminderLog e NÃO manda pelo Instagram", async () => {
+    appointmentFindManyMock.mockResolvedValueOnce([cloudAppointment()]);
+
+    await processReminders();
+
+    expect(sendInstagramMessageMock).not.toHaveBeenCalled();
+    expect(reminderLogCreateMock).toHaveBeenCalledWith({ data: expect.objectContaining({ channel: "whatsapp-oficial" }) });
+    const data = messageCreateMock.mock.calls[0]![0].data;
+    expect(data).toMatchObject({ channel: "WHATSAPP", status: "PENDING", conversationId: "conv-1" });
+    expect(JSON.parse(data.whatsappTemplate)).toMatchObject({
+      name: "vexo_lembrete_consulta",
+      params: { nome: "Maria", clinica: "Clínica Bela Vida", endereco: "Rua A, 1" },
+    });
+  });
+
+  it("lead sem telefone: continua pelo Instagram como hoje", async () => {
+    const appt = cloudAppointment();
+    (appt.lead as { phone: string | null }).phone = null;
+    appointmentFindManyMock.mockResolvedValueOnce([appt]);
+    sendInstagramMessageMock.mockResolvedValue({ messageId: "ig-msg-1" });
+    ensureLeadFirstNameFromInstagramMock.mockResolvedValue("Maria");
+
+    await processReminders();
+
+    expect(sendInstagramMessageMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -9,10 +9,13 @@ import { WhatsappCloudTestForm } from "@/components/WhatsappCloudTestForm";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
 import { LocalDateTime } from "@/components/LocalDateTime";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { WhatsappCloudTemplatesButton } from "@/components/WhatsappCloudTemplatesButton";
+import { CLOUD_TEMPLATES, getWhatsappCloudTemplateStatuses, type CloudTemplateStatus } from "@/lib/whatsapp-cloud-templates";
 import {
   connectWhatsappCloudAction,
   disconnectWhatsappCloudAction,
   sendWhatsappCloudTestAction,
+  submitWhatsappCloudTemplatesAction,
 } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +63,15 @@ function connectionDetailsTooltip(account: {
   return parts.join(" · ");
 }
 
+const TEMPLATE_STATUS: Record<string, { label: string; dot: string }> = {
+  APPROVED: { label: "Aprovado", dot: "bg-vexo-success" },
+  PENDING: { label: "Em análise", dot: "bg-vexo-warning" },
+  IN_APPEAL: { label: "Em recurso", dot: "bg-vexo-warning" },
+  REJECTED: { label: "Recusado", dot: "bg-vexo-error" },
+  PAUSED: { label: "Pausado", dot: "bg-vexo-error" },
+  DISABLED: { label: "Desativado", dot: "bg-vexo-error" },
+};
+
 export default async function ClinicWhatsappOficialPage({ params }: { params: { id: string } }) {
   await requireInternalSession();
 
@@ -74,6 +86,16 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
   const account = clinic.whatsappCloudAccount;
   const config = getWhatsappCloudPublicConfig();
   const lastInbound = account?.messages.find((m) => m.direction === "INBOUND");
+  // shortcut: consulta a Meta a cada atualização da tela (5s); guardar o status no banco se pesar.
+  let templates: CloudTemplateStatus[] = [];
+  let templatesError: string | null = null;
+  if (account) {
+    try {
+      templates = await getWhatsappCloudTemplateStatuses(clinic.id);
+    } catch (err) {
+      templatesError = err instanceof Error ? err.message : String(err);
+    }
+  }
 
   return (
     <div className="max-w-xl space-y-1 leading-snug">
@@ -133,8 +155,51 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
               {account.phoneStatus ? ` · status ${account.phoneStatus}` : ""}
               {account.qualityRating ? ` · qualidade ${account.qualityRating}` : ""}
             </span>
-            <span className="shrink-0 cursor-help text-vexo-muted underline decoration-dotted" title={connectionDetailsTooltip(account)}>
-              detalhes
+            <span className="flex shrink-0 items-center gap-2">
+              {/* Modelos: resumo nesta mesma linha e lista numa caixa por cima (absolute) — a tela
+                  precisa caber em 680x600 sem rolar (vídeo de revisão da Meta). */}
+              <details className="relative">
+                <summary className="cursor-pointer list-none text-vexo-muted underline decoration-dotted">
+                  {templatesError
+                    ? "modelos: erro"
+                    : `modelos ${templates.filter((t) => t.status === "APPROVED").length}/${CLOUD_TEMPLATES.length}`}
+                </summary>
+                <div className="absolute right-0 z-10 mt-1 w-[26rem] max-w-[90vw] space-y-1 rounded-block border border-vexo-border bg-vexo-surface p-block text-vexo-fg shadow-xl">
+                  <p className="text-vexo-muted">
+                    Confirmação, lembretes e aviso ao vendedor saem por estes modelos. Cada conta de WhatsApp precisa
+                    ter os seus aprovados pela Meta.
+                  </p>
+                  {templatesError && (
+                    <p className="truncate text-vexo-error" title={templatesError}>
+                      {templatesError}
+                    </p>
+                  )}
+                  <ul className="divide-y divide-vexo-border">
+                    {CLOUD_TEMPLATES.map((t) => {
+                      const remote = templates.find((r) => r.name === t.name);
+                      const status = remote?.status ? (TEMPLATE_STATUS[remote.status] ?? { label: remote.status, dot: "bg-vexo-muted" }) : null;
+                      return (
+                        <li key={t.name} className="py-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="min-w-0 truncate font-medium">{t.label}</span>
+                            <span className="flex shrink-0 items-center gap-1 text-vexo-muted">
+                              <span className={`h-1.5 w-1.5 rounded-full ${status?.dot ?? "bg-vexo-muted"}`} />
+                              {status?.label ?? "Não enviado"}
+                              {remote?.category && remote.category !== "UTILITY" ? ` · categoria ${remote.category}` : ""}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-line text-vexo-muted">{t.body}</p>
+                          {remote?.rejectedReason && <p className="text-vexo-error">Motivo: {remote.rejectedReason}</p>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <WhatsappCloudTemplatesButton action={submitWhatsappCloudTemplatesAction.bind(null, clinic.id)} />
+                </div>
+              </details>
+              <span className="cursor-help text-vexo-muted underline decoration-dotted" title={connectionDetailsTooltip(account)}>
+                detalhes
+              </span>
             </span>
           </div>
         )}
@@ -148,6 +213,7 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
           </p>
         )}
       </section>
+
 
       {account && (
         <section className="rounded-block border border-vexo-border bg-vexo-surface px-block py-1.5">

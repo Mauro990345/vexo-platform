@@ -114,6 +114,12 @@ vi.mock("@/lib/conversation-pipeline", async () => {
   };
 });
 
+const sendCloudTemplateMessageMock = vi.fn();
+vi.mock("@/lib/whatsapp-cloud-templates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/whatsapp-cloud-templates")>()),
+  sendCloudTemplateMessage: (...args: unknown[]) => sendCloudTemplateMessageMock(...args),
+}));
+
 import { dispatchDueMessages, canResendFailedMessage, META_MESSAGING_WINDOW_MS } from "@/lib/dispatch";
 import {
   ATTENDANCE_VIDEO_DELAY_AFTER_INTRO_MS,
@@ -1560,5 +1566,106 @@ describe("dispatchDueMessages — cartão do endereço (Instagram) e localizaç�
     expect(sendWhatsappMessageMock).toHaveBeenCalledWith("demo-vexo", "21998223038", buildMessage().content);
     const sentUpdate = messageUpdateMock.mock.calls.find((c) => c[0].data.status === "SENT")![0];
     expect(sentUpdate.data.fallbackReason).toMatch(/Localização recusada pelo WhatsApp/);
+  });
+});
+
+describe("dispatchDueMessages — WhatsApp oficial por modelo", () => {
+  function buildCloudMessage(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      id: "msg-cloud-1",
+      conversationId: "conv-1",
+      channel: "WHATSAPP",
+      sender: "AI",
+      content: "Olá, Maria. Seu agendamento...",
+      mediaUrl: null,
+      pendingAttendanceStep: null,
+      clinicContactCard: null,
+      instagramConfirmationCard: null,
+      isAppointmentConfirmation: true,
+      whatsappTemplate: JSON.stringify({ name: "vexo_confirmacao_agendamento", params: { nome: "Maria" } }),
+      createdAt: new Date("2026-10-09T10:00:00.000Z"),
+      scheduledFor: new Date("2026-10-09T10:00:00.000Z"),
+      conversation: {
+        lead: { phone: "5511987654321", igScopedId: "ig-scoped-1" },
+        clinic: {
+          id: "clinic-1",
+          whatsappInstanceName: "clinic-instance",
+          instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
+          whatsappCloudAccount: { phoneNumberId: "pn-1", accessTokenEnc: "enc" },
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    messageUpdateManyMock.mockResolvedValue({ count: 1 });
+    messageUpdateMock.mockResolvedValue({});
+    conversationUpdateMock.mockResolvedValue({});
+  });
+
+  it("envia só pelo oficial (nunca pela Evolution) e guarda o id da Meta", async () => {
+    messageFindManyMock.mockResolvedValueOnce([buildCloudMessage()]);
+    sendCloudTemplateMessageMock.mockResolvedValueOnce({ waMessageId: "wamid.1" });
+
+    const result = await dispatchDueMessages();
+
+    expect(result.sent).toBe(1);
+    expect(sendWhatsappMessageMock).not.toHaveBeenCalled();
+    expect(sendCloudTemplateMessageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ phoneNumberId: "pn-1" }),
+      "5511987654321",
+      expect.objectContaining({ name: "vexo_confirmacao_agendamento" })
+    );
+    expect(messageUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "SENT", waMessageId: "wamid.1" }) })
+    );
+  });
+
+  it("aviso ao vendedor vai pro número do modelo, não pro lead, e não mexe na conversa", async () => {
+    messageFindManyMock.mockResolvedValueOnce([
+      buildCloudMessage({
+        sender: "SYSTEM",
+        isAppointmentConfirmation: false,
+        whatsappTemplate: JSON.stringify({ name: "vexo_aviso_lead", params: {}, to: "5511911112222" }),
+      }),
+    ]);
+    sendCloudTemplateMessageMock.mockResolvedValueOnce({ waMessageId: "wamid.2" });
+
+    await dispatchDueMessages();
+
+    expect(sendCloudTemplateMessageMock).toHaveBeenCalledWith(expect.anything(), "5511911112222", expect.anything());
+    expect(conversationUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("falha: uma tentativa só, FAILED com o motivo da Meta, sem cair pra Evolution", async () => {
+    messageFindManyMock.mockResolvedValueOnce([buildCloudMessage()]);
+    sendCloudTemplateMessageMock.mockRejectedValueOnce(new Error("Template does not exist (código 132001)"));
+
+    const result = await dispatchDueMessages();
+
+    expect(result.failed).toBe(1);
+    expect(sendCloudTemplateMessageMock).toHaveBeenCalledTimes(1);
+    expect(sendWhatsappMessageMock).not.toHaveBeenCalled();
+    expect(messageUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED", failReason: expect.stringContaining("132001") }),
+      })
+    );
+  });
+
+  it("oficial desconectado depois de enfileirar: FAILED com motivo, sem enviar por nenhum canal", async () => {
+    const message = buildCloudMessage();
+    (message.conversation.clinic as { whatsappCloudAccount: unknown }).whatsappCloudAccount = null;
+    messageFindManyMock.mockResolvedValueOnce([message]);
+
+    await dispatchDueMessages();
+
+    expect(sendCloudTemplateMessageMock).not.toHaveBeenCalled();
+    expect(sendWhatsappMessageMock).not.toHaveBeenCalled();
+    expect(messageUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "FAILED", failReason: expect.stringContaining("desconectado") }) })
+    );
   });
 });

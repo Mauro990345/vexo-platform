@@ -4,10 +4,9 @@
 // API oficial em paralelo).
 //
 // Caminho NOVO e paralelo à Evolution API (src/lib/whatsapp.ts): nenhum
-// envio automático (confirmação, lembrete, Reativação, Faltou, alertas) usa
-// este arquivo ainda. Por enquanto só a tela interna
-// /crm/clinicas/[id]/whatsapp-oficial (conectar + enviar teste) e o webhook
-// /api/webhooks/whatsapp.
+// envio de Reativação/Faltou usa este caminho. Confirmação de agendamento,
+// lembretes e aviso ao vendedor saem por modelo (ver
+// whatsapp-cloud-templates.ts) quando a conta tem o oficial conectado.
 //
 // Credenciais (mesmo app da Meta do Instagram):
 // - META_APP_ID: App ID GERAL do app (tela principal do app no Meta for
@@ -138,7 +137,7 @@ export function describeGraphError(httpStatus: number, bodyText: string): Whatsa
   return new WhatsappCloudApiError(`HTTP ${httpStatus}: ${bodyText.slice(0, 500)}`, httpStatus, null, null, null, bodyText);
 }
 
-async function graphRequest<T>(
+export async function graphRequest<T>(
   path: string,
   init: { method?: "GET" | "POST" | "DELETE"; token?: string; body?: unknown; query?: Record<string, string> } = {}
 ): Promise<T> {
@@ -708,6 +707,14 @@ export async function applyWhatsappCloudWebhookEvents(events: WhatsappCloudWebho
         where: { waMessageId: event.waMessageId },
         data: { status: event.status, ...(event.error ? { error: event.error } : {}) },
       });
+      // Falha que a Meta só avisa depois (ex.: pagamento): a Message do VEXO
+      // (confirmação, lembrete, aviso ao vendedor) passa a "não enviou" no Status.
+      if (event.status === "failed") {
+        await prisma.message.updateMany({
+          where: { waMessageId: event.waMessageId },
+          data: { status: "FAILED", failReason: `WhatsApp oficial: ${event.error ?? "a Meta recusou a entrega."}`.slice(0, 2000) },
+        });
+      }
       continue;
     }
 

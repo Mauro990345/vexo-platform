@@ -71,6 +71,16 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
+vi.mock("@/lib/whatsapp-cloud-templates", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/whatsapp-cloud-templates")>();
+  return {
+    ...actual,
+    getWhatsappCloudTemplateStatuses: vi.fn(async () =>
+      actual.CLOUD_TEMPLATES.map((t, i) => ({ name: t.name, label: t.label, status: i === 0 ? "APPROVED" : "PENDING", category: "UTILITY", rejectedReason: null }))
+    ),
+  };
+});
+
 async function renderHtml(compiledCss: string): Promise<string> {
   const { default: Page } = await import("./page");
   const element = await Page({ params: { id: "clinic-1" } });

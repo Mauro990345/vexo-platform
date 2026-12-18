@@ -1589,6 +1589,14 @@ que a tela Configurações sobrescreve. Nunca "M8 Growth" nessas páginas.
   pra exibir "Gerenciar" (conectado sem `disconnectAction`) virou código morto e foi removida
   junto (prop `openInNewTab` do `ConnectionCard` também saiu, sem mais nenhum uso).
 
+## WhatsApp oficial — modelos dos envios automáticos
+
+Na tela WhatsApp oficial, os modelos (confirmação, lembrete, aviso ao vendedor) não ganham bloco
+próprio: o resumo "modelos N/3" fica na mesma linha de "Webhook inscrito · detalhes" e abre uma
+caixa por cima (`absolute`, `shadow-xl`) com o status de cada modelo, o texto e o botão "Enviar
+modelos para aprovação" (contorno, tamanho do "Desconectar"). Motivo: a tela precisa caber em
+680x600 sem rolar (vídeo de revisão da Meta, ver `page.layout.test.ts`).
+
 ## Link combinado (`/conectar/[token]`) — WhatsApp oficial incluído
 
 Página pública do cliente (sem login), aberta pelo "Gerar link combinado (Instagram + Google

@@ -1,0 +1,249 @@
+// Modelos (templates) "utility" do WhatsApp oficial usados pelos envios
+// automáticos: confirmação de agendamento e lembretes (clínica) e aviso de
+// lead ao vendedor (loja). Modelo é ativo de CADA conta de WhatsApp da Meta
+// (WABA) — não existe compartilhamento entre contas de clientes —, então
+// cada cliente precisa ter os 3 criados e aprovados na própria conta (ver
+// submitWhatsappCloudTemplates).
+//
+// Parâmetros NOMEADOS (parameter_format NAMED): o envio passa cada valor
+// pelo nome, sem depender da ordem.
+
+import { prisma } from "@/lib/prisma";
+import { decryptToken } from "@/lib/crypto";
+import { graphRequest } from "@/lib/whatsapp-cloud";
+import { startOfBrazilDay } from "@/lib/timezone";
+
+export const CLOUD_TEMPLATE_LANGUAGE = "pt_BR";
+
+export type CloudTemplateName = "vexo_confirmacao_agendamento" | "vexo_lembrete_consulta" | "vexo_aviso_lead";
+
+type TemplateDefinition = {
+  name: CloudTemplateName;
+  label: string;
+  body: string;
+  // Exemplo de cada parâmetro (a Meta exige na criação).
+  examples: Record<string, string>;
+};
+
+export const CLOUD_TEMPLATES: readonly TemplateDefinition[] = [
+  {
+    name: "vexo_confirmacao_agendamento",
+    label: "Confirmação do agendamento",
+    body:
+      "Olá, {{nome}}. Seu agendamento na {{clinica}} está confirmado para {{data}}, às {{hora}}.\n" +
+      "Endereço: {{endereco}}.\n" +
+      "Se precisar remarcar, responda esta mensagem.",
+    examples: {
+      nome: "Ana",
+      clinica: "Clínica Exemplo",
+      data: "sexta-feira, 05/09",
+      hora: "15h",
+      endereco: "Rua das Flores, 100 - Centro, São Paulo - SP",
+    },
+  },
+  {
+    name: "vexo_lembrete_consulta",
+    label: "Lembrete da consulta",
+    body:
+      "Olá, {{nome}}. Lembrete: sua consulta na {{clinica}} é {{quando}}, às {{hora}}.\n" +
+      "Endereço: {{endereco}}.\n" +
+      "Se precisar remarcar, responda esta mensagem.",
+    examples: {
+      nome: "Ana",
+      clinica: "Clínica Exemplo",
+      quando: "amanhã (05/09)",
+      hora: "15h",
+      endereco: "Rua das Flores, 100 - Centro, São Paulo - SP",
+    },
+  },
+  {
+    name: "vexo_aviso_lead",
+    label: "Aviso de lead ao vendedor",
+    body:
+      "Novo pedido de orçamento recebido pelo VEXO.\n" +
+      "Cliente: {{nome}}\n" +
+      "WhatsApp: {{telefone}}\n" +
+      "Resumo: {{resumo}}\n" +
+      "Entre em contato com o cliente pelo número acima.",
+    examples: {
+      nome: "Carlos Souza",
+      telefone: "+55 11 98765-4321",
+      resumo: "Quer orçamento de cozinha planejada de 3 metros, para entrega em março.",
+    },
+  },
+];
+
+// Envio já pronto pra fila (Message.whatsappTemplate, ver dispatch.ts):
+// modelo + valores + destino opcional (sem destino = telefone do lead).
+export type CloudTemplateMessage = { name: CloudTemplateName; params: Record<string, string>; to?: string };
+
+export function encodeCloudTemplateMessage(message: CloudTemplateMessage): string {
+  return JSON.stringify(message);
+}
+
+export function decodeCloudTemplateMessage(raw: string | null | undefined): CloudTemplateMessage | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as CloudTemplateMessage;
+    if (!CLOUD_TEMPLATES.some((t) => t.name === parsed?.name) || typeof parsed.params !== "object" || !parsed.params) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+// A Meta recusa parâmetro com quebra de linha, tab ou mais de 4 espaços
+// seguidos, e parâmetro vazio. Também corta textos longos (corpo inteiro
+// tem limite de 1024 caracteres).
+export function sanitizeTemplateParam(value: string | null | undefined, maxLength = 300, fallback = "não informado"): string {
+  const clean = (value ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+  if (!clean) return fallback;
+  return clean.length > maxLength ? `${clean.slice(0, maxLength - 1).trimEnd()}…` : clean;
+}
+
+// Corpo da requisição de envio de um modelo com parâmetros nomeados.
+export function buildCloudTemplateBody(to: string, message: CloudTemplateMessage): Record<string, unknown> {
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to,
+    type: "template",
+    template: {
+      name: message.name,
+      language: { code: CLOUD_TEMPLATE_LANGUAGE },
+      components: [
+        {
+          type: "body",
+          parameters: Object.entries(message.params).map(([name, value]) => ({
+            type: "text",
+            parameter_name: name,
+            text: sanitizeTemplateParam(value),
+          })),
+        },
+      ],
+    },
+  };
+}
+
+// "hoje (05/09)", "amanhã (05/09)" ou "dia 05/09", no fuso de Brasília.
+export function formatReminderWhen(scheduledAt: Date, now: Date): string {
+  const dayMs = 24 * 60 * 60 * 1000;
+  const diffDays = Math.round((startOfBrazilDay(scheduledAt).getTime() - startOfBrazilDay(now).getTime()) / dayMs);
+  const date = scheduledAt.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
+  if (diffDays === 0) return `hoje (${date})`;
+  if (diffDays === 1) return `amanhã (${date})`;
+  return `dia ${date}`;
+}
+
+// "sexta-feira, 05/09" e "15h" / "15h30", no fuso de Brasília.
+export function formatAppointmentDateParts(scheduledAt: Date): { data: string; hora: string } {
+  const tz = "America/Sao_Paulo";
+  const weekday = scheduledAt.toLocaleDateString("pt-BR", { weekday: "long", timeZone: tz });
+  const date = scheduledAt.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: tz });
+  const [h, m] = scheduledAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz }).split(":");
+  return { data: `${weekday}, ${date}`, hora: m === "00" ? `${Number(h)}h` : `${Number(h)}h${m}` };
+}
+
+// ---------------------------------------------------------------------------
+// Criação na conta da cliente e status
+// ---------------------------------------------------------------------------
+
+export function buildTemplateCreationBody(t: TemplateDefinition): Record<string, unknown> {
+  return {
+    name: t.name,
+    language: CLOUD_TEMPLATE_LANGUAGE,
+    category: "UTILITY",
+    parameter_format: "NAMED",
+    components: [
+      {
+        type: "BODY",
+        text: t.body,
+        example: {
+          body_text_named_params: Object.entries(t.examples).map(([param_name, example]) => ({ param_name, example })),
+        },
+      },
+    ],
+  };
+}
+
+export type CloudTemplateStatus = {
+  name: CloudTemplateName;
+  label: string;
+  // null = ainda não criado nesta conta.
+  status: string | null;
+  category: string | null;
+  rejectedReason: string | null;
+};
+
+type RemoteTemplate = { name: string; language?: string; status?: string; category?: string; rejected_reason?: string };
+
+async function fetchRemoteTemplates(wabaId: string, token: string): Promise<RemoteTemplate[]> {
+  const data = await graphRequest<{ data?: RemoteTemplate[] }>(`${wabaId}/message_templates`, {
+    token,
+    query: { fields: "name,language,status,category,rejected_reason", limit: "200" },
+  });
+  return (data.data ?? []).filter((t) => t.language === CLOUD_TEMPLATE_LANGUAGE);
+}
+
+export async function getWhatsappCloudTemplateStatuses(clinicId: string): Promise<CloudTemplateStatus[]> {
+  const account = await prisma.whatsappCloudAccount.findUnique({ where: { clinicId } });
+  if (!account) return [];
+  const remote = await fetchRemoteTemplates(account.wabaId, decryptToken(account.accessTokenEnc));
+  return CLOUD_TEMPLATES.map((t) => {
+    const found = remote.find((r) => r.name === t.name);
+    return {
+      name: t.name,
+      label: t.label,
+      status: found?.status ?? null,
+      category: found?.category ?? null,
+      rejectedReason: found?.rejected_reason && found.rejected_reason !== "NONE" ? found.rejected_reason : null,
+    };
+  });
+}
+
+// Cria na conta da cliente os modelos que ainda não existem lá (os já
+// criados, em qualquer status, ficam como estão). Devolve o erro de cada
+// modelo que a Meta recusou criar.
+export async function submitWhatsappCloudTemplates(clinicId: string): Promise<{ created: string[]; errors: string[] }> {
+  const account = await prisma.whatsappCloudAccount.findUnique({ where: { clinicId } });
+  if (!account) throw new Error("Nenhum WhatsApp oficial conectado nesta conta.");
+  const token = decryptToken(account.accessTokenEnc);
+  const existing = new Set((await fetchRemoteTemplates(account.wabaId, token)).map((t) => t.name));
+  const created: string[] = [];
+  const errors: string[] = [];
+  for (const t of CLOUD_TEMPLATES) {
+    if (existing.has(t.name)) continue;
+    try {
+      await graphRequest(`${account.wabaId}/message_templates`, { method: "POST", token, body: buildTemplateCreationBody(t) });
+      created.push(t.label);
+    } catch (err) {
+      errors.push(`${t.label}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return { created, errors };
+}
+
+// ---------------------------------------------------------------------------
+// Envio
+// ---------------------------------------------------------------------------
+
+// Uma tentativa só (sem retry): quem chama grava "não enviou" + motivo.
+export async function sendCloudTemplateMessage(
+  account: { phoneNumberId: string; accessTokenEnc: string },
+  to: string,
+  message: CloudTemplateMessage
+): Promise<{ waMessageId: string | null }> {
+  const data = await graphRequest<{ messages?: { id: string }[] }>(`${account.phoneNumberId}/messages`, {
+    method: "POST",
+    token: decryptToken(account.accessTokenEnc),
+    body: buildCloudTemplateBody(to, message),
+  });
+  return { waMessageId: data.messages?.[0]?.id ?? null };
+}
+
+// Texto do modelo já preenchido — vai no `content` da Message (histórico da
+// conversa e tela Status), igual ao que o lead lê.
+export function renderCloudTemplate(message: CloudTemplateMessage): string {
+  const body = CLOUD_TEMPLATES.find((t) => t.name === message.name)?.body ?? "";
+  return body.replace(/\{\{(\w+)\}\}/g, (_, key: string) => sanitizeTemplateParam(message.params[key]));
+}
