@@ -1,3 +1,10 @@
+import {
+  encodeCloudTemplateMessage,
+  formatAppointmentDateParts,
+  renderCloudTemplate,
+  sanitizeTemplateParam,
+  type CloudTemplateMessage,
+} from "@/lib/whatsapp-cloud-templates";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_APP_URL } from "@/lib/public-url";
 import {
@@ -142,8 +149,46 @@ async function sendQualifiedLeadAlert(params: {
   recentMessages: { sender: "LEAD" | "IA"; content: string }[];
 }): Promise<void> {
   const targets = resolveOwnerAlertNumbers(params.ownerWhatsappNumbers);
+  if (targets.length === 0) return;
+  // Com WhatsApp oficial conectado, o aviso sai SÓ por ele (modelo, uma
+  // mensagem por número, pela fila — falha fica "não enviou" no Status, sem
+  // repetir); sem ele, pela Evolution como sempre.
+  const cloudAccount = await prisma.whatsappCloudAccount.findUnique({ where: { clinicId: params.clinicId }, select: { id: true } });
+  if (cloudAccount) {
+    try {
+      const contact = params.leadPhone ?? (params.leadIgUsername ? `@${params.leadIgUsername} (Instagram)` : "não informado");
+      const leadLines = params.recentMessages.filter((m) => m.sender === "LEAD").slice(-3).map((m) => m.content);
+      const resumo = params.reason?.trim() || leadLines.join(" / ");
+      const alert = (to: string): CloudTemplateMessage => ({
+        name: "vexo_aviso_lead",
+        params: { nome: params.leadName ?? "", telefone: contact, resumo: sanitizeTemplateParam(resumo, 300) },
+        to,
+      });
+      const now = new Date();
+      await prisma.$transaction([
+        ...targets.map((to) =>
+          prisma.message.create({
+            data: {
+              conversationId: params.conversationId,
+              direction: "OUTBOUND",
+              sender: "SYSTEM",
+              channel: "WHATSAPP",
+              content: renderCloudTemplate(alert(to)),
+              whatsappTemplate: encodeCloudTemplateMessage(alert(to)),
+              status: "PENDING",
+              scheduledFor: now,
+            },
+          })
+        ),
+        prisma.conversation.update({ where: { id: params.conversationId }, data: { qualifiedLeadAlertSentAt: now } }),
+      ]);
+    } catch (err) {
+      console.error(`[vexo:store-alert] Falha ao enfileirar aviso pelo WhatsApp oficial (conversa=${params.conversationId}):`, err);
+    }
+    return;
+  }
   const instanceName = params.whatsappInstanceName;
-  if (targets.length === 0 || !instanceName) return;
+  if (!instanceName) return;
   try {
     const alertText = formatQualifiedLeadAlert({
       leadName: params.leadName,
@@ -3807,10 +3852,13 @@ async function maybeSendWhatsappConfirmation(params: { clinicId: string; convers
   if (!appointment || appointment.whatsappConfirmationSentAt) return;
 
   const [clinic, conversation] = await Promise.all([
-    prisma.clinic.findUnique({ where: { id: params.clinicId } }),
+    prisma.clinic.findUnique({ where: { id: params.clinicId }, include: { whatsappCloudAccount: { select: { id: true } } } }),
     prisma.conversation.findUnique({ where: { id: params.conversationId }, include: { lead: true } }),
   ]);
-  if (!clinic?.whatsappInstanceName) return;
+  // Com WhatsApp oficial conectado, a confirmação sai SÓ por ele (modelo, já
+  // com o endereço); sem ele, pela Evolution como sempre.
+  const viaCloud = Boolean(clinic?.whatsappCloudAccount);
+  if (!clinic || (!viaCloud && !clinic.whatsappInstanceName)) return;
   // Ainda sem WhatsApp — não é erro, só significa "ainda não é a hora"; a
   // próxima chamada (quando o telefone chegar) tenta de novo.
   if (!conversation?.lead.phone) return;
@@ -3821,7 +3869,18 @@ async function maybeSendWhatsappConfirmation(params: { clinicId: string; convers
   // defensivo caso o lead tenha informado só um nome de uma palavra
   // estranha ou algo inesperado.
   const leadFirstName = conversation.lead.name?.trim().split(/\s+/)[0] || "tudo bem";
-  const location = clinic.accountType === "CLINIC" ? buildWhatsappClinicLocation(clinic) : null;
+  const location = clinic.accountType === "CLINIC" && !viaCloud ? buildWhatsappClinicLocation(clinic) : null;
+  const cloudConfirmation: CloudTemplateMessage | null = viaCloud
+    ? {
+        name: "vexo_confirmacao_agendamento",
+        params: {
+          nome: leadFirstName,
+          clinica: clinic.name,
+          ...formatAppointmentDateParts(appointment.scheduledAt),
+          endereco: clinic.address ?? "",
+        },
+      }
+    : null;
 
   // "Backfill" do evento do Google Calendar — cobre o caso comum de
   // schedule_appointment ser confirmado ANTES do telefone chegar (a
@@ -3850,13 +3909,16 @@ async function maybeSendWhatsappConfirmation(params: { clinicId: string; convers
         direction: "OUTBOUND",
         sender: "AI",
         channel: "WHATSAPP",
-        content: formatAppointmentConfirmationMessage({
-          leadFirstName,
-          clinicName: clinic.name,
-          scheduledAt: appointment.scheduledAt,
-          clinicAddress: clinic.address,
-        }),
+        content: cloudConfirmation
+          ? renderCloudTemplate(cloudConfirmation)
+          : formatAppointmentConfirmationMessage({
+              leadFirstName,
+              clinicName: clinic.name,
+              scheduledAt: appointment.scheduledAt,
+              clinicAddress: clinic.address,
+            }),
         isAppointmentConfirmation: true,
+        ...(cloudConfirmation ? { whatsappTemplate: encodeCloudTemplateMessage(cloudConfirmation) } : {}),
         status: "PENDING",
         scheduledFor: new Date(),
       },

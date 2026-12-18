@@ -1029,6 +1029,12 @@ model Message {
   // whatsapp.ts). `content` é o plano B em texto.
   whatsappLocation String? @db.Text
 
+  // Envio pelo WhatsApp oficial por modelo (ver whatsapp-cloud-templates.ts):
+  // JSON com modelo + valores + destino opcional. waMessageId é o id que a
+  // Meta devolve — o webhook usa pra marcar "não enviou" quando a falha chega depois.
+  whatsappTemplate String? @db.Text
+  waMessageId      String? @unique
+
   // Motivo de ter saído pelo plano B (cartão/localização recusados) —
   // mensagem foi entregue (SENT), mas a falha aparece na tela Status.
   fallbackReason String? @db.Text

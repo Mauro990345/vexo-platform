@@ -18,6 +18,8 @@ import {
   BUDGET_AUDIO_MESSAGE_CONTENT,
 } from "@/lib/conversation-pipeline";
 import { RESULT_PHOTO_MESSAGE_CONTENT } from "@/lib/result-photo-message";
+import { decodeCloudTemplateMessage, sendCloudTemplateMessage } from "@/lib/whatsapp-cloud-templates";
+import { normalizeCloudRecipient } from "@/lib/whatsapp-cloud";
 
 // Despacha mensagens OUTBOUND com status PENDING cujo horário de envio
 // (timing adaptativo) já chegou. Chamado periodicamente pelo worker.
@@ -119,6 +121,7 @@ async function fetchDueMessages() {
               // incompatibilidade de client-desatualizado-vs-schema-atual
               // por completo, independente de dessincronia de deploy.
               instagramAccount: { select: { accessTokenEnc: true, igUserId: true } },
+              whatsappCloudAccount: { select: { phoneNumberId: true, accessTokenEnc: true } },
             },
           },
         },
@@ -246,6 +249,47 @@ async function dispatchOneMessage(
     // do Instagram. Confere de novo aqui (telefone e instância podem ter
     // mudado entre a criação do passo e o envio de fato) em vez de confiar
     // só na checagem já feita na criação.
+    // WhatsApp oficial por modelo (confirmação, lembrete, aviso ao vendedor —
+    // ver whatsapp-cloud-templates.ts). Uma tentativa só: falhou, fica "não
+    // enviou" com o motivo na tela Status, sem retry e sem cair pra Evolution.
+    if (message.channel === "WHATSAPP" && message.whatsappTemplate) {
+      const template = decodeCloudTemplateMessage(message.whatsappTemplate);
+      const account = message.conversation.clinic.whatsappCloudAccount;
+      const rawTo = template?.to ?? message.conversation.lead.phone;
+      const precheck = !template
+        ? "Modelo inválido na mensagem."
+        : !account
+          ? "WhatsApp oficial desconectado da conta."
+          : !rawTo
+            ? "Lead sem telefone cadastrado."
+            : null;
+      if (precheck || !template || !account || !rawTo) {
+        await prisma.message.update({ where: { id: message.id }, data: { status: "FAILED", failReason: `WhatsApp oficial: ${precheck}` } });
+        return { status: "failed", nextChainLink: null };
+      }
+      try {
+        const { waMessageId } = await sendCloudTemplateMessage(account, normalizeCloudRecipient(rawTo), template);
+        const sentAtCloud = new Date();
+        await prisma.message.update({ where: { id: message.id }, data: { status: "SENT", sentAt: sentAtCloud, waMessageId } });
+        // Aviso ao vendedor (SYSTEM) não conta como atividade da conversa com o lead.
+        if (message.sender !== "SYSTEM") {
+          await prisma.conversation.update({
+            where: { id: message.conversationId },
+            data: { lastMessageAt: sentAtCloud, ...(message.sender === "AI" ? { lastAiMessageAt: sentAtCloud } : {}) },
+          });
+        }
+        return { status: "sent", nextChainLink: null };
+      } catch (err) {
+        console.error(`[vexo:whatsapp-cloud] Modelo ${template.name} não enviado (mensagem ${message.id}):`, err);
+        await prisma.message
+          .update({
+            where: { id: message.id },
+            data: { status: "FAILED", failReason: `WhatsApp oficial: ${err instanceof Error ? err.message : String(err)}`.slice(0, 2000) },
+          })
+          .catch((updateErr) => console.error(`[vexo] Falha ao marcar mensagem ${message.id} como FAILED:`, updateErr));
+        return { status: "failed", nextChainLink: null };
+      }
+    }
     if (message.channel === "WHATSAPP") {
       const phone = message.conversation.lead.phone;
       const instanceName = message.conversation.clinic.whatsappInstanceName;

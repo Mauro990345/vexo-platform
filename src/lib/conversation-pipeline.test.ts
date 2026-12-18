@@ -32,6 +32,8 @@ const messageFindFirstMock = vi.fn();
 const messageFindManyMock = vi.fn();
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    // Sem WhatsApp oficial nos testes daqui: avisos seguem pela Evolution.
+    whatsappCloudAccount: { findUnique: async () => null },
     appointment: {
       findFirst: (...args: unknown[]) => appointmentFindFirstMock(...args),
       findMany: (...args: unknown[]) => appointmentFindManyMock(...args),

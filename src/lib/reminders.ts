@@ -3,6 +3,13 @@ import { formatReminderMessage, applyReminderTemplate } from "@/lib/whatsapp";
 import { sendInstagramMessage, ensureLeadFirstNameFromInstagram } from "@/lib/instagram";
 import { normalizeFirstNameForTemplate } from "@/lib/message-template";
 import { startOfBrazilDay } from "@/lib/timezone";
+import {
+  encodeCloudTemplateMessage,
+  formatAppointmentDateParts,
+  formatReminderWhen,
+  renderCloudTemplate,
+  type CloudTemplateMessage,
+} from "@/lib/whatsapp-cloud-templates";
 
 // Pedido explícito: nenhum lembrete pode chegar de madrugada — se o horário
 // calculado (scheduledAt - hoursBefore) cair antes deste horário em
@@ -56,7 +63,7 @@ export async function processReminders(): Promise<{ sent: number }> {
     },
     include: {
       lead: true,
-      clinic: { include: { reminderConfig: true, instagramAccount: true } },
+      clinic: { include: { reminderConfig: true, instagramAccount: true, whatsappCloudAccount: { select: { id: true } } } },
       reminderLogs: true,
     },
   });
@@ -112,6 +119,45 @@ export async function processReminders(): Promise<{ sent: number }> {
       const alreadySent = appt.reminderLogs.some((r) => r.hoursBefore === hoursBefore);
       if (alreadySent) continue;
 
+      // Conta com WhatsApp oficial e lead com telefone: lembrete SÓ pelo oficial
+      // (modelo fixo, sem os textos personalizados de Automações), pela fila —
+      // falha fica "não enviou" no Status, sem repetir (ReminderLog gravado junto).
+      if (appt.clinic.whatsappCloudAccount && appt.lead.phone) {
+        const conversation = await prisma.conversation.findFirst({ where: { leadId: appt.lead.id }, orderBy: { createdAt: "desc" } });
+        if (conversation) {
+          const reminder: CloudTemplateMessage = {
+            name: "vexo_lembrete_consulta",
+            params: {
+              nome: normalizeFirstNameForTemplate(appt.lead.name) ?? "tudo bem",
+              clinica: appt.clinic.name,
+              quando: formatReminderWhen(appt.scheduledAt, now),
+              hora: formatAppointmentDateParts(appt.scheduledAt).hora,
+              endereco: appt.clinic.address ?? "",
+            },
+          };
+          try {
+            await prisma.$transaction([
+              prisma.reminderLog.create({ data: { appointmentId: appt.id, hoursBefore, channel: "whatsapp-oficial" } }),
+              prisma.message.create({
+                data: {
+                  conversationId: conversation.id,
+                  direction: "OUTBOUND",
+                  sender: "AI",
+                  channel: "WHATSAPP",
+                  content: renderCloudTemplate(reminder),
+                  whatsappTemplate: encodeCloudTemplateMessage(reminder),
+                  status: "PENDING",
+                  scheduledFor: now,
+                },
+              }),
+            ]);
+            sent++;
+          } catch (err) {
+            console.error(`[vexo] Falha ao enfileirar lembrete pelo WhatsApp oficial (appointment=${appt.id}, hoursBefore=${hoursBefore}):`, err);
+          }
+          continue;
+        }
+      }
       if (!appt.clinic.instagramAccount) continue;
 
       // Bug real corrigido: {{primeiro_nome}} no texto customizado saía

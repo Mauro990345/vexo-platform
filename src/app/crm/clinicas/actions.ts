@@ -1,5 +1,6 @@
 "use server";
 
+import { submitWhatsappCloudTemplates } from "@/lib/whatsapp-cloud-templates";
 import crypto from "crypto";
 import { PUBLIC_APP_URL } from "@/lib/public-url";
 import { revalidatePath } from "next/cache";
@@ -1199,6 +1200,18 @@ export async function connectWhatsappCloudManualAction(
     return { ok: true, message: account.setupError ? `${summary} (com avisos — veja o status abaixo)` : summary };
   } catch (err) {
     console.error("[vexo:whatsapp-cloud] Falha na conexão manual (teste):", err);
+    return { ok: false, error: whatsappCloudErrorText(err) };
+  }
+}
+
+export async function submitWhatsappCloudTemplatesAction(clinicId: string): Promise<WhatsappCloudActionResult> {
+  await requireInternalSession();
+  try {
+    const { created, errors } = await submitWhatsappCloudTemplates(clinicId);
+    revalidateWhatsappCloudPaths(clinicId);
+    if (errors.length) return { ok: false, error: errors.join(" · ") };
+    return { ok: true, message: created.length ? `Enviados para aprovação: ${created.join(", ")}.` : "Todos os modelos já existem nesta conta." };
+  } catch (err) {
     return { ok: false, error: whatsappCloudErrorText(err) };
   }
 }
