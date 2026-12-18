@@ -1,10 +1,5 @@
 import type { ReactNode } from "react";
 import { prisma } from "@/lib/prisma";
-import {
-  ensureWhatsappQrForClinic,
-  refreshWhatsappStatus,
-  type WhatsappConnectionState,
-} from "@/lib/whatsapp-connection";
 import { getWhatsappCloudPublicConfig } from "@/lib/whatsapp-cloud";
 import { WhatsappEmbeddedSignupButton } from "@/components/WhatsappEmbeddedSignupButton";
 import { connectWhatsappCloudFromBundleAction } from "./actions";
@@ -25,12 +20,9 @@ const CHANNEL_COPY = {
 } as const;
 
 // Ordem fixa de exibição na página combinada — não depende da ordem em que
-// os dois ConnectionLink do bundle foram criados no banco. WhatsApp NÃO
-// entra aqui — ao contrário de Instagram/Google Calendar (OAuth, sem
-// estado próprio nesta tela: só um botão que redireciona e volta), o
-// WhatsApp pareia por QR code (Evolution API) e precisa ser desenhado e
-// atualizado na própria página — ver o bloco dedicado logo abaixo, que lê
-// o estado direto de bundle.clinicId em vez de um ConnectionLink.
+// os dois ConnectionLink do bundle foram criados no banco. O WhatsApp oficial
+// tem bloco próprio logo abaixo; a Evolution (QR code) não entra no link
+// combinado — é conectada só pelo CRM (Conexões).
 const BUNDLE_CHANNEL_ORDER = ["instagram", "google-calendar"] as const;
 
 const WHATSAPP_CLOUD_COPY = {
@@ -38,16 +30,11 @@ const WHATSAPP_CLOUD_COPY = {
   description: "Autoriza o VEXO a responder pelo número do seu WhatsApp Business, que continua no app.",
 };
 
-const WHATSAPP_COPY = {
-  title: "WhatsApp",
-  description: "Notifica a secretária quando um lead precisar de atendimento humano.",
-};
-
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
+    <main className="flex min-h-screen justify-center px-4 pt-6 pb-8 sm:pt-10">
       <div className="w-full max-w-sm">
-        <div className="mb-10 text-center">
+        <div className="mb-5 text-center">
           <div className="mx-auto mb-3 h-10 w-10 rounded-xl bg-vexo-accent" />
           <h1 className="text-2xl font-semibold tracking-tight">VEXO</h1>
         </div>
@@ -78,11 +65,10 @@ function InvalidLink() {
 // de sempre, ver createConnectionLink em src/app/crm/clinicas/actions.ts)
 // mostra só aquele canal; um ConnectionBundle (createConnectionBundle, pro
 // onboarding remoto de cliente real que nunca acessa o CRM) mostra os TRÊS
-// canais na mesma página (Instagram, Google Calendar, WhatsApp), cada um
-// com seu próprio status — o cliente conecta um, volta pra cá
-// automaticamente (o callback OAuth redireciona de volta pro bundle, não
-// pra tela de sucesso terminal — ver comentário nos callbacks) ou só
-// escaneia o QR (WhatsApp, sem OAuth/callback nenhum), e conecta os
+// canais na mesma página (Instagram, Google Calendar só em clínica, WhatsApp
+// oficial), cada um com seu próprio status — o cliente conecta um, volta pra
+// cá automaticamente (o callback OAuth redireciona de volta pro bundle, não
+// pra tela de sucesso terminal — ver comentário nos callbacks), e conecta os
 // outros em seguida.
 export default async function ConectarPage({
   params,
@@ -177,32 +163,7 @@ export default async function ConectarPage({
   const whatsappCloudConnected = Boolean(bundle.clinic.whatsappCloudAccount);
   const whatsappCloudConfig = getWhatsappCloudPublicConfig();
 
-  // WhatsApp não usa OAuth (sem callback pra voltar aqui) — pareia por QR
-  // code direto na Evolution API, então o estado (conectado ou não, e o QR
-  // atual) precisa ser lido e desenhado nesta própria página, em vez de só
-  // um botão "Conectar" que redireciona. bundle.clinicId (nunca exposto na
-  // URL — só o token do bundle é público) é o mesmo padrão de segurança já
-  // usado pelas rotas públicas de OAuth acima: o token é o único jeito de
-  // chegar aqui, sem sessão nenhuma do CRM. Mesmas duas chamadas que
-  // /crm/clinicas/[id]/whatsapp (tela interna) já faz.
-  let whatsappStatus: WhatsappConnectionState = "unknown";
-  let whatsappQrBase64: string | null = null;
-  let whatsappError: string | null = null;
-  try {
-    whatsappStatus = await refreshWhatsappStatus(bundle.clinicId);
-  } catch (err) {
-    whatsappError = err instanceof Error ? err.message : "Erro ao consultar status do WhatsApp.";
-  }
-  if (whatsappStatus !== "open") {
-    try {
-      const qr = await ensureWhatsappQrForClinic(bundle.clinicId);
-      whatsappQrBase64 = qr.qrBase64;
-    } catch (err) {
-      whatsappError = whatsappError ?? (err instanceof Error ? err.message : "Erro ao gerar QR code do WhatsApp.");
-    }
-  }
-
-  const allDone = channelLinks.every((c) => c.connected) && whatsappCloudConnected && whatsappStatus === "open";
+  const allDone = channelLinks.every((c) => c.connected) && whatsappCloudConnected;
 
   return (
     <Shell>
@@ -280,9 +241,9 @@ export default async function ConectarPage({
           {!whatsappCloudConnected && whatsappCloudConfig.missing.length === 0 && (
             <div className="mt-2.5 space-y-2 border-t border-vexo-border pt-2.5">
               <p className="text-card leading-normal text-vexo-muted">
-                Antes de conectar: deixe o WhatsApp Business do seu celular aberto e atualizado. Durante a conexão
-                você vai receber uma mensagem do Facebook Business no próprio WhatsApp Business: toque em Conectar e
-                depois em Confirmar. Se a verificação em duas etapas estiver ligada, desative antes.
+                Antes de conectar: entre no seu Facebook neste navegador e abra o WhatsApp Business no celular
+                (atualizado). Quando chegar a mensagem do Facebook Business, toque em Conectar e depois em Confirmar.
+                Se a verificação em duas etapas estiver ligada, desative antes.
               </p>
               <WhatsappEmbeddedSignupButton
                 appId={whatsappCloudConfig.appId!}
@@ -291,51 +252,6 @@ export default async function ConectarPage({
                 connectAction={connectWhatsappCloudFromBundleAction.bind(null, bundle.token)}
                 variant="primary"
               />
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-lg border border-vexo-border px-3 py-2.5 text-left">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{WHATSAPP_COPY.title}</p>
-              <p className="mt-0.5 truncate text-xs text-vexo-muted">{WHATSAPP_COPY.description}</p>
-            </div>
-            {whatsappStatus === "open" ? (
-              <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-vexo-success">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-vexo-success/15">✓</span>
-                Conectado
-              </span>
-            ) : (
-              <span className="shrink-0 text-xs text-vexo-muted">Escaneie o QR</span>
-            )}
-          </div>
-
-          {whatsappStatus !== "open" && (
-            <div className="mt-3 space-y-2 border-t border-vexo-border pt-2.5">
-              {whatsappError ? (
-                <p className="text-xs text-vexo-error">{whatsappError}</p>
-              ) : whatsappQrBase64 ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={whatsappQrBase64}
-                  alt="QR code do WhatsApp"
-                  className="mx-auto h-28 w-28 rounded-lg border border-vexo-border bg-white p-1"
-                />
-              ) : (
-                <p className="text-xs text-vexo-muted">Não foi possível gerar o QR code agora.</p>
-              )}
-              <p className="text-center text-[11px] leading-normal text-vexo-muted">
-                No celular que vai enviar as notificações: WhatsApp → Aparelhos conectados → Conectar um
-                aparelho, e escaneie o código acima. Ele expira em segundos — se não der tempo, atualize a
-                página.
-              </p>
-              <a
-                href={`/conectar/${bundle.token}`}
-                className="block w-full rounded-lg border border-vexo-accent px-2.5 py-1.5 text-center text-xs font-medium text-vexo-accent hover:bg-vexo-accent/10"
-              >
-                Atualizar / verificar conexão
-              </a>
             </div>
           )}
         </div>

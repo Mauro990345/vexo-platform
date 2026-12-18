@@ -1593,13 +1593,14 @@ que a tela Configurações sobrescreve. Nunca "M8 Growth" nessas páginas.
 
 Página pública do cliente (sem login), aberta pelo "Gerar link combinado (Instagram + Google
 Calendar + WhatsApp)" da tela Conexões. Mesmo cartão compacto de sempre, uma linha por conexão:
-Instagram, Google Calendar, WhatsApp oficial e, por último, o WhatsApp de notificações da
-secretária (Evolution, QR code — intocado).
+Instagram, Google Calendar (só conta de clínica) e WhatsApp oficial. A Evolution (QR code) não
+aparece aqui — é conectada só pela tela Conexões do CRM. Conteúdo começa perto do topo (`pt-6`,
+`sm:pt-10`), não centralizado na altura da tela.
 
 - **WhatsApp oficial**: o mesmo `WhatsappEmbeddedSignupButton` do CRM (coexistência, sem nenhuma
   mudança no fluxo), `variant="primary"`, com um aviso curto acima (`text-card`, `text-vexo-muted`)
-  pedindo o app aberto/atualizado, Conectar + Confirmar no app e verificação em duas etapas
-  desligada. Sem configuração da Meta no servidor, mostra "Indisponível".
+  pedindo login no Facebook neste navegador, o app aberto/atualizado, Conectar + Confirmar no app e
+  verificação em duas etapas desligada. Sem configuração da Meta no servidor, mostra "Indisponível".
 - **"Conectado"** quando a conta já tem a conexão (feita pelo link ou antes, pelo CRM), nunca pede
   de novo; Instagram/Google marcados pra reconectar voltam a mostrar "Conectar".
 - O servidor conecta pela ação `connectWhatsappCloudFromBundleAction` (`conectar/[token]/
