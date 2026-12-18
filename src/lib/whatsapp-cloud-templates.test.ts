@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   CLOUD_TEMPLATES,
   buildCloudTemplateBody,
+  buildLeadAlertSummary,
+  LEAD_ALERT_SUMMARY_MAX,
   buildTemplateCreationBody,
   decodeCloudTemplateMessage,
   encodeCloudTemplateMessage,
@@ -79,5 +81,21 @@ describe("datas (Brasília)", () => {
   it("data e hora", () => {
     expect(formatAppointmentDateParts(new Date("2026-09-04T15:00:00-03:00"))).toEqual({ data: "sexta-feira, 04/09", hora: "15h" });
     expect(formatAppointmentDateParts(new Date("2026-09-04T09:30:00-03:00")).hora).toBe("9h30");
+  });
+});
+
+describe("buildLeadAlertSummary ({{resumo}} do aviso ao vendedor)", () => {
+  it("uma linha só: sem quebra de linha, tab ou espaços repetidos", () => {
+    expect(buildLeadAlertSummary("Quer cozinha\n\tde   3 metros", [])).toBe("Quer cozinha de 3 metros");
+  });
+  it("sem motivo, usa as últimas 3 mensagens do lead", () => {
+    const msgs = ["a", "b", "c", "d"].map((content) => ({ sender: "LEAD", content }));
+    expect(buildLeadAlertSummary(null, [...msgs, { sender: "IA", content: "x" }])).toBe("b / c / d");
+  });
+  it("passou do limite: corta no fim", () => {
+    const out = buildLeadAlertSummary("palavra ".repeat(100), []);
+    expect(out.length).toBeLessThanOrEqual(LEAD_ALERT_SUMMARY_MAX);
+    expect(out.startsWith("palavra palavra")).toBe(true);
+    expect(out.endsWith("…")).toBe(true);
   });
 });

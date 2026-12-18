@@ -1,8 +1,8 @@
 import {
+  buildLeadAlertSummary,
   encodeCloudTemplateMessage,
   formatAppointmentDateParts,
   renderCloudTemplate,
-  sanitizeTemplateParam,
   type CloudTemplateMessage,
 } from "@/lib/whatsapp-cloud-templates";
 import { prisma } from "@/lib/prisma";
@@ -157,11 +157,10 @@ async function sendQualifiedLeadAlert(params: {
   if (cloudAccount) {
     try {
       const contact = params.leadPhone ?? (params.leadIgUsername ? `@${params.leadIgUsername} (Instagram)` : "não informado");
-      const leadLines = params.recentMessages.filter((m) => m.sender === "LEAD").slice(-3).map((m) => m.content);
-      const resumo = params.reason?.trim() || leadLines.join(" / ");
+      const resumo = buildLeadAlertSummary(params.reason, params.recentMessages);
       const alert = (to: string): CloudTemplateMessage => ({
         name: "vexo_aviso_lead",
-        params: { nome: params.leadName ?? "", telefone: contact, resumo: sanitizeTemplateParam(resumo, 300) },
+        params: { nome: params.leadName ?? "", telefone: contact, resumo },
         to,
       });
       const now = new Date();

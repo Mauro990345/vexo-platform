@@ -379,6 +379,8 @@ export async function connectWhatsappCloudAccount(clinicId: string, input: Embed
     contactsSyncRequestedAt: null,
     historySyncRequestedAt: null,
     setupError: null as string | null,
+    templatesSubmittedAt: null,
+    templatesError: null,
     connectedAt: new Date(),
   };
   const account = await prisma.whatsappCloudAccount.upsert({
@@ -476,6 +478,8 @@ export async function connectWhatsappCloudAccountManually(clinicId: string, inpu
     contactsSyncRequestedAt: null,
     historySyncRequestedAt: null,
     setupError: setupErrors.length ? setupErrors.join("\n") : null,
+    templatesSubmittedAt: null,
+    templatesError: null,
     connectedAt: new Date(),
   };
   return prisma.whatsappCloudAccount.upsert({
