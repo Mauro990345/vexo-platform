@@ -12,6 +12,7 @@ import { ConnectionBundleButton } from "@/components/ConnectionBundleButton";
 import { WhatsappEmbeddedSignupButton } from "@/components/WhatsappEmbeddedSignupButton";
 import { WhatsappCloudManualConnectForm } from "@/components/WhatsappCloudManualConnectForm";
 import { getWhatsappCloudPublicConfig } from "@/lib/whatsapp-cloud";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
 import {
   connectWhatsappCloudAction,
   connectWhatsappCloudManualAction,
@@ -274,11 +275,11 @@ export default async function ClinicConexoesPage({
             <p className="text-sm font-semibold">Onboarding remoto do cliente</p>
             <p className="mt-0.5 text-xs text-vexo-muted">
               {isStore
-                ? "Um link só, pro cliente conectar Instagram e WhatsApp na mesma página, sem precisar de acesso ao CRM."
-                : "Um link só, pro cliente conectar Instagram e Google Calendar na mesma página, sem precisar de acesso ao CRM."}
+                ? "Um link só, pro cliente conectar Instagram e WhatsApp oficial na mesma página, sem precisar de acesso ao CRM."
+                : "Um link só, pro cliente conectar Instagram, Google Calendar e WhatsApp oficial na mesma página, sem precisar de acesso ao CRM."}
             </p>
           </div>
-          <ConnectionBundleButton clinicId={clinic.id} pendingToken={pendingBundle?.token ?? null} isStore={isStore} />
+          <ConnectionBundleButton clinicId={clinic.id} pendingToken={pendingBundle?.token ?? null} publicUrl={PUBLIC_APP_URL} isStore={isStore} />
         </div>
       )}
 
@@ -306,7 +307,7 @@ export default async function ClinicConexoesPage({
           href={`/api/oauth/instagram/start?clinicId=${clinic.id}`}
           disconnectAction={disconnectInstagramAction.bind(null, clinic.id)}
           notConnectedAction={
-            <ConnectionLinkButton clinicId={clinic.id} channel="instagram" pendingToken={pendingInstagramLink?.token ?? null} />
+            <ConnectionLinkButton clinicId={clinic.id} channel="instagram" pendingToken={pendingInstagramLink?.token ?? null} publicUrl={PUBLIC_APP_URL} />
           }
           reconnectAction={
             instagramNeedsReconnect ? (
@@ -327,7 +328,7 @@ export default async function ClinicConexoesPage({
           href={`/api/oauth/google-calendar/start?clinicId=${clinic.id}`}
           disconnectAction={disconnectGoogleCalendarAction.bind(null, clinic.id)}
           notConnectedAction={
-            <ConnectionLinkButton clinicId={clinic.id} channel="google-calendar" pendingToken={pendingGoogleLink?.token ?? null} />
+            <ConnectionLinkButton clinicId={clinic.id} channel="google-calendar" pendingToken={pendingGoogleLink?.token ?? null} publicUrl={PUBLIC_APP_URL} />
           }
           reconnectAction={
             googleNeedsReconnect ? (

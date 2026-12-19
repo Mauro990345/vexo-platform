@@ -1614,6 +1614,16 @@ aparece aqui — é conectada só pela tela Conexões do CRM. Conteúdo começa 
 - O servidor conecta pela ação `connectWhatsappCloudFromBundleAction` (`conectar/[token]/
   actions.ts`): o token do link é a autorização e a conta é sempre a dona do link.
 
+## Conexões — link pendente visível e "Copiar"
+
+- **Link combinado pendente**: o endereço aparece no próprio card "Onboarding remoto do cliente",
+  numa linha (`text-xs`, `text-vexo-muted`, borda, `truncate`, `select-all`), com "Copiar"
+  (contorno accent) e "Cancelar" (contorno error) ao lado. Motivo: no iPhone o Safari recusa a
+  cópia automática depois de esperar o servidor; o link fica na tela pra copiar com um toque.
+- **Links de um canal (Instagram/Google)**: card estreito, sem espaço pro endereço — "Copiar" ao
+  lado do "Cancelar"; se a cópia falhar, o aviso no canto mostra o endereço por 15s, selecionável.
+- "Falha ao gerar o link" só quando o servidor não criou o link (cópia recusada não conta).
+
 ## Conversa (`/crm/conversas/[id]`) — atualização automática, sem gatilho visível
 
 - **Mensagens novas entram sozinhas, a cada ~3.5s, sem recarregar a página**: a lista de
