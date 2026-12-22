@@ -39,6 +39,7 @@ import { toggleHotLeadCardSent, type ToggleHotLeadCardSentResult } from "@/lib/h
 import { toggleNeverScheduledCardSent } from "@/lib/never-scheduled-cards";
 
 const CONNECTION_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias
+const CONNECTION_BUNDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // link combinado: 30 dias
 
 function slugify(name: string): string {
   return name
@@ -600,7 +601,7 @@ export async function createConnectionBundle(clinicId: string): Promise<{ token:
     return { token: existing.token, url: `${PUBLIC_APP_URL}/conectar/${existing.token}` };
   }
 
-  const expiresAt = new Date(Date.now() + CONNECTION_LINK_TTL_MS);
+  const expiresAt = new Date(Date.now() + CONNECTION_BUNDLE_TTL_MS);
   const bundle = await prisma.connectionBundle.create({
     data: {
       clinicId,
