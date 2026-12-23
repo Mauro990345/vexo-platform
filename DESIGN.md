@@ -2218,3 +2218,8 @@ fixo gravado pelo dono/vendedor (mesmo áudio pra todo lead da conta). Tela pra 
   senão abre o Pipeline.
 - Só equipe interna vê o seletor. Revisor vê só o nome da conta dele; o painel do cliente não tem
   seletor.
+
+## Automações — lembretes fixos em 12h e 3h
+
+Sem campo "Horas antes": as linhas mostram "1º lembrete · 12h antes" e "2º lembrete · 3h antes" e
+abrem só o "Texto do lembrete" (usado no Instagram; o WhatsApp oficial usa os modelos da Meta).

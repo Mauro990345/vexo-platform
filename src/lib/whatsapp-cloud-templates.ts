@@ -18,9 +18,9 @@ import { ADDRESS_CARD_MAPS_BUTTON, ADDRESS_CARD_WAZE_BUTTON } from "@/lib/clinic
 export const CLOUD_TEMPLATE_LANGUAGE = "pt_BR";
 
 export type CloudTemplateName =
-  | "vexo_confirmacao_botoes"
-  | "vexo_lembrete_12h"
-  | "vexo_lembrete_3h"
+  | "vexo_confirmacao_botoes_v2"
+  | "vexo_lembrete_12h_v2"
+  | "vexo_lembrete_3h_v2"
   | "vexo_aviso_lead"
   // Antigos (não são mais criados): seguem enviados enquanto o novo não for aprovado.
   | "vexo_confirmacao_agendamento"
@@ -43,12 +43,13 @@ const EXAMPLES = { nome: "Ana", clinica: "Clínica Exemplo", data: "sexta-feira,
 
 export const CLOUD_TEMPLATES: readonly TemplateDefinition[] = [
   {
-    name: "vexo_confirmacao_botoes",
+    name: "vexo_confirmacao_botoes_v2",
     label: "Confirmação do agendamento",
     body:
       "Oi, {{nome}}! Seu horário está confirmado 😊\n" +
       "Esperamos você na {{clinica}} no dia {{data}}, às {{hora}}.\n" +
-      "Endereço: {{endereco}}.",
+      "Endereço: {{endereco}}\n" +
+      "Até lá!",
     examples: { nome: EXAMPLES.nome, clinica: EXAMPLES.clinica, data: EXAMPLES.data, hora: EXAMPLES.hora, endereco: EXAMPLES.endereco },
     buttons: [
       { text: ADDRESS_CARD_MAPS_BUTTON, path: "m" },
@@ -57,20 +58,22 @@ export const CLOUD_TEMPLATES: readonly TemplateDefinition[] = [
     replaces: "vexo_confirmacao_agendamento",
   },
   {
-    name: "vexo_lembrete_12h",
+    name: "vexo_lembrete_12h_v2",
     label: "Lembrete 12h antes",
     body:
-      "Oi, {{nome}}! Passando para lembrar da sua consulta na {{clinica}}, {{quando}}, às {{hora}}. Vai ser um prazer receber você!\n" +
-      "Endereço: {{endereco}}.",
+      "Oi, {{nome}}! Passando para lembrar da sua consulta na {{clinica}}, {{quando}}, às {{hora}}.\n" +
+      "Endereço: {{endereco}}\n" +
+      "Vai ser um prazer receber você!",
     examples: { nome: EXAMPLES.nome, clinica: EXAMPLES.clinica, quando: EXAMPLES.quando, hora: EXAMPLES.hora, endereco: EXAMPLES.endereco },
     replaces: "vexo_lembrete_consulta",
   },
   {
-    name: "vexo_lembrete_3h",
+    name: "vexo_lembrete_3h_v2",
     label: "Lembrete 3h antes",
     body:
-      "Oi, {{nome}}! Daqui a pouco é a sua consulta na {{clinica}}, hoje às {{hora}}. Já estamos te esperando!\n" +
-      "Endereço: {{endereco}}.",
+      "Oi, {{nome}}! Daqui a pouco é a sua consulta na {{clinica}}, hoje às {{hora}}.\n" +
+      "Endereço: {{endereco}}\n" +
+      "Já estamos te esperando!",
     examples: { nome: EXAMPLES.nome, clinica: EXAMPLES.clinica, hora: EXAMPLES.hora, endereco: EXAMPLES.endereco },
     replaces: "vexo_lembrete_consulta",
   },
@@ -114,6 +117,14 @@ const LEGACY_TEMPLATES: readonly TemplateDefinition[] = [
 
 function findTemplate(name: string): TemplateDefinition | undefined {
   return [...CLOUD_TEMPLATES, ...LEGACY_TEMPLATES].find((t) => t.name === name);
+}
+
+// A Meta recusa (subcódigo 2388299) modelo que começa ou termina com variável
+// — pontuação ou emoji antes/depois dela não contam como texto.
+export function templateEdgeError(body: string): string | null {
+  return /^[^\p{L}\p{N}{]*\{\{|\}\}[^\p{L}\p{N}}]*$/u.test(body)
+    ? "o texto começa ou termina com variável, a Meta não aceita."
+    : null;
 }
 
 // Envio já pronto pra fila (Message.whatsappTemplate, ver dispatch.ts):
@@ -287,6 +298,11 @@ export async function submitWhatsappCloudTemplates(clinicId: string): Promise<{ 
   const errors: string[] = [];
   for (const t of CLOUD_TEMPLATES) {
     if (existing.has(t.name)) continue;
+    const edgeError = templateEdgeError(t.body);
+    if (edgeError) {
+      errors.push(`${t.label}: ${edgeError}`);
+      continue;
+    }
     try {
       await graphRequest(`${account.wabaId}/message_templates`, { method: "POST", token, body: buildTemplateCreationBody(t) });
       created.push(t.label);
@@ -304,7 +320,7 @@ export async function submitWhatsappCloudTemplates(clinicId: string): Promise<{ 
 // Data do conjunto atual de modelos: conta que enviou antes disso recebe os
 // novos pelo worker, uma vez. Mudou CLOUD_TEMPLATES, avance a data (nunca no
 // futuro, senão repete a cada minuto).
-const TEMPLATE_SET_SINCE = new Date("2026-12-23T03:45:00Z");
+const TEMPLATE_SET_SINCE = new Date("2026-12-23T04:12:14Z");
 
 // Worker (a cada minuto): cria os modelos nas contas recém-conectadas (ou
 // reconectadas). Uma tentativa por conexão — erro fica na tela WhatsApp

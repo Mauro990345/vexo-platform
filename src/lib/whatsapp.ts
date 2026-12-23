@@ -382,7 +382,9 @@ export function formatReminderMessage(params: {
     timeZone: "America/Sao_Paulo",
   });
 
-  const when = params.hoursBefore >= 24 ? "amanhã" : `em ${params.hoursBefore}h`;
+  const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  // O lembrete pode ser empurrado pras 7h, então "em 12h" sairia errado.
+  const when = day(params.scheduledAt) === day(new Date()) ? "hoje" : "amanhã";
 
   return `Oi, ${params.leadFirstName}! Passando para lembrar que seu horário é ${when}, às ${time}. Te esperamos! 💙`;
 }

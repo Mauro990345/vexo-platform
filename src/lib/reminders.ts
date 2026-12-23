@@ -16,6 +16,9 @@ import {
 // Brasília, o envio é empurrado pra este horário no mesmo dia. Valores
 // fáceis de mudar, de propósito (ver pedido original).
 const MIN_SEND_HOUR_BRAZIL = 7;
+const HOUR_MS = 60 * 60 * 1000;
+const REMINDER_HOURS_BEFORE = [12, 3];
+const MIN_HOURS_AFTER_BOOKING = 6;
 // Depois de empurrar pro horário mínimo acima, se sobrar menos do que isto
 // até a avaliação, o lembrete não sai (empurrar mais ainda deixaria o aviso
 // tarde demais pra servir de lembrete).
@@ -29,8 +32,8 @@ function applyMinimumSendHour(triggerAt: Date): Date {
   return triggerAt < minSendTime ? minSendTime : triggerAt;
 }
 
-// Lembretes de agendamento — horas configuráveis por clínica (padrão 24h e 3h
-// antes, ver ReminderConfig). SEMPRE por Instagram (mesmo canal da conversa)
+// Lembretes de agendamento — fixos em 12h e 3h antes, para todas as contas
+// (ReminderConfig só guarda os textos personalizados do Instagram). SEMPRE por Instagram (mesmo canal da conversa)
 // — regra de produto: o WhatsApp da clínica serve só pra confirmação de
 // agendamento (ver maybeSendWhatsappConfirmation, conversation-pipeline.ts),
 // nunca pra lembrete. Sem Instagram conectado, pula o lembrete neste ciclo
@@ -72,18 +75,9 @@ export async function processReminders(): Promise<{ sent: number }> {
 
   for (const appt of appointments) {
     if (!appt.lead) continue; // defesa a mais — já filtrado no where acima
-    const hoursBeforeList = appt.clinic.reminderConfig?.hoursBefore ?? [24, 3];
-
-    // Pedido explícito: o lembrete mais longo (ex.: 12h ou 24h antes, o
-    // maior valor configurado) não pode chegar poucas horas depois de o
-    // lead marcar — isso deixa óbvio que é automático. confirmedAt é o
-    // instante da confirmação de horário mais recente (novo agendamento OU
-    // remarcação — ver scheduleConfirmedAt no schema); agendamentos
-    // antigos sem esse campo caem pra createdAt.
+    // Instante em que o horário foi marcado ou remarcado; agendamentos antigos
+    // sem scheduleConfirmedAt caem pra createdAt.
     const confirmedAt = appt.scheduleConfirmedAt ?? appt.createdAt;
-    const advanceMs = appt.scheduledAt.getTime() - confirmedAt.getTime();
-    const ADVANCE_CUTOFF_MS = 24 * 60 * 60 * 1000;
-    const longestHoursBefore = hoursBeforeList.length > 1 ? Math.max(...hoursBeforeList) : null;
 
     // Resolvido no máximo UMA VEZ por agendamento (não por lembrete — 1º e
     // 2º lembrete são do MESMO agendamento, mesmo nome, mesma data),
@@ -93,30 +87,20 @@ export async function processReminders(): Promise<{ sent: number }> {
     // undefined = ainda não tentado; null = tentado e desconhecido.
     let primeiroNome: string | null | undefined;
 
-    for (const [index, hoursBefore] of hoursBeforeList.entries()) {
-      // Marcado com 24h ou menos de antecedência: o lembrete mais longo
-      // (maior valor configurado) nunca sai, só o(s) mais curto(s) — regra
-      // de produto explícita, independente de o horário dele já ter
-      // passado ou não.
-      if (longestHoursBefore !== null && hoursBefore === longestHoursBefore && advanceMs <= ADVANCE_CUTOFF_MS) continue;
-
-      const triggerAt = new Date(appt.scheduledAt.getTime() - hoursBefore * 60 * 60 * 1000);
-      // Horário deste lembrete já tinha passado no momento em que o
-      // agendamento foi confirmado — nunca manda um lembrete "atrasado".
-      if (triggerAt <= confirmedAt) continue;
-
+    for (const [index, hoursBefore] of REMINDER_HOURS_BEFORE.entries()) {
       // Nunca de madrugada: se o horário calculado cair antes das 7h de
       // Brasília, empurra pras 7h do mesmo dia. Se depois disso sobrar
-      // menos do que o mínimo até a avaliação, não envia de jeito nenhum.
-      const sendAt = applyMinimumSendHour(triggerAt);
-      if (appt.scheduledAt.getTime() - sendAt.getTime() < MIN_HOURS_BEFORE_APPOINTMENT_AFTER_ADJUSTMENT * 60 * 60 * 1000) {
-        continue;
-      }
+      // menos do que o mínimo até a consulta, não envia de jeito nenhum.
+      const sendAt = applyMinimumSendHour(new Date(appt.scheduledAt.getTime() - hoursBefore * HOUR_MS));
+      if (appt.scheduledAt.getTime() - sendAt.getTime() < MIN_HOURS_BEFORE_APPOINTMENT_AFTER_ADJUSTMENT * HOUR_MS) continue;
+      // Lembrete logo depois de marcar deixa óbvio que é automático.
+      if (sendAt.getTime() - confirmedAt.getTime() < MIN_HOURS_AFTER_BOOKING * HOUR_MS) continue;
 
       if (now < sendAt) continue; // ainda não chegou a hora deste lembrete
       if (now >= appt.scheduledAt) continue; // já passou do horário do agendamento
 
-      const alreadySent = appt.reminderLogs.some((r) => r.hoursBefore === hoursBefore);
+      // Compara "longo x curto", não o número exato: log antigo de 24h conta como o de 12h.
+      const alreadySent = appt.reminderLogs.some((r) => r.hoursBefore > 3 === hoursBefore > 3);
       if (alreadySent) continue;
 
       // Conta com WhatsApp oficial e lead com telefone: lembrete SÓ pelo oficial
@@ -126,9 +110,9 @@ export async function processReminders(): Promise<{ sent: number }> {
         const conversation = await prisma.conversation.findFirst({ where: { leadId: appt.lead.id }, orderBy: { createdAt: "desc" } });
         if (conversation) {
           // "Daqui a pouco... hoje" só pro lembrete curto que sai no próprio dia.
-          const isShort = hoursBefore <= 6 && startOfBrazilDay(appt.scheduledAt).getTime() === startOfBrazilDay(now).getTime();
+          const isShort = hoursBefore === 3 && startOfBrazilDay(appt.scheduledAt).getTime() === startOfBrazilDay(now).getTime();
           const reminder: CloudTemplateMessage = {
-            name: isShort ? "vexo_lembrete_3h" : "vexo_lembrete_12h",
+            name: isShort ? "vexo_lembrete_3h_v2" : "vexo_lembrete_12h_v2",
             params: {
               nome: normalizeFirstNameForTemplate(appt.lead.name) ?? "tudo bem",
               clinica: appt.clinic.name,

@@ -115,7 +115,7 @@ describe("createClinic — snapshot opcional (\"Copiar configurações de:\")", 
 
     expect(clinicFindUniqueMock).not.toHaveBeenCalled();
     const data = clinicCreateMock.mock.calls[0]![0].data;
-    expect(data.reminderConfig).toEqual({ create: { hoursBefore: [24, 3] } });
+    expect(data.reminderConfig).toEqual({ create: {} });
     expect(data.aiSystemPrompt).toBeUndefined();
     expect(data.firstBandDelaySeconds).toBeUndefined();
     expect(data.reactivationConfig).toBeUndefined();
@@ -126,7 +126,7 @@ describe("createClinic — snapshot opcional (\"Copiar configurações de:\")", 
     clinicFindUniqueMock.mockResolvedValue({
       aiSystemPrompt: "Prompt da clínica origem",
       firstBandDelaySeconds: 20,
-      reminderConfig: { hoursBefore: [48, 6], firstMessageTemplate: "Lembrete 1", secondMessageTemplate: "Lembrete 2" },
+      reminderConfig: { firstMessageTemplate: "Lembrete 1", secondMessageTemplate: "Lembrete 2" },
       reactivationConfig: { availablePeriods: [30, 60, 90], defaultPeriods: [30], dailyWhatsappLimit: 25 },
       hotLeadConfig: { dailyLimit: 8 },
     });
@@ -138,7 +138,7 @@ describe("createClinic — snapshot opcional (\"Copiar configurações de:\")", 
     expect(data.aiSystemPrompt).toBe("Prompt da clínica origem");
     expect(data.firstBandDelaySeconds).toBe(20);
     expect(data.reminderConfig).toEqual({
-      create: { hoursBefore: [48, 6], firstMessageTemplate: "Lembrete 1", secondMessageTemplate: "Lembrete 2" },
+      create: { firstMessageTemplate: "Lembrete 1", secondMessageTemplate: "Lembrete 2" },
     });
     expect(data.reactivationConfig).toEqual({
       create: { availablePeriods: [30, 60, 90], defaultPeriods: [30], dailyWhatsappLimit: 25 },
@@ -150,7 +150,7 @@ describe("createClinic — snapshot opcional (\"Copiar configurações de:\")", 
     clinicFindUniqueMock.mockResolvedValue({
       aiSystemPrompt: "Prompt",
       firstBandDelaySeconds: 20,
-      reminderConfig: { hoursBefore: [24, 3], firstMessageTemplate: null, secondMessageTemplate: null },
+      reminderConfig: { firstMessageTemplate: null, secondMessageTemplate: null },
       reactivationConfig: { availablePeriods: [30], defaultPeriods: [30], dailyWhatsappLimit: 15 },
       hotLeadConfig: { dailyLimit: 5 },
     });
@@ -189,7 +189,7 @@ describe("createClinic — snapshot opcional (\"Copiar configurações de:\")", 
     await createClinic(newClinicForm({ name: "Clínica Nova", copyFromClinicId: "clinic-origem" }));
 
     const data = clinicCreateMock.mock.calls[0]![0].data;
-    expect(data.reminderConfig).toEqual({ create: { hoursBefore: [24, 3] } });
+    expect(data.reminderConfig).toEqual({ create: {} });
     expect(data.reactivationConfig).toBeUndefined();
     expect(data.hotLeadConfig).toBeUndefined();
     expect(data.aiSystemPrompt).toBeUndefined();
@@ -201,7 +201,7 @@ describe("createClinic — snapshot opcional (\"Copiar configurações de:\")", 
     await expect(createClinic(newClinicForm({ name: "Clínica Nova", copyFromClinicId: "clinic-sumiu" }))).resolves.not.toThrow();
 
     const data = clinicCreateMock.mock.calls[0]![0].data;
-    expect(data.reminderConfig).toEqual({ create: { hoursBefore: [24, 3] } });
+    expect(data.reminderConfig).toEqual({ create: {} });
     expect(data.reactivationConfig).toBeUndefined();
   });
 

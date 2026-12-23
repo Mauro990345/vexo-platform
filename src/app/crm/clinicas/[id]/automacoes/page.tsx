@@ -43,8 +43,6 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
   if (!clinic) notFound();
 
   const isStore = clinic.accountType === "STORE";
-  const firstReminderHours = clinic.reminderConfig?.hoursBefore?.[0] ?? 24;
-  const secondReminderHours = clinic.reminderConfig?.hoursBefore?.[1] ?? 3;
 
   const availablePeriodsSet = new Set(clinic.reactivationConfig?.availablePeriods ?? DEFAULT_AVAILABLE_RETURN_PERIODS);
   const defaultPeriodsSet = new Set(clinic.reactivationConfig?.defaultPeriods ?? DEFAULT_RETURN_PERIODS);
@@ -210,8 +208,8 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                 <div className="mt-5">
                   <h2 className="text-xs font-semibold">Lembretes de agendamento</h2>
                   <p className="mt-1 text-caption text-vexo-muted">
-                    Enviados automaticamente ao lead pelo Instagram (Direct), nas horas configuradas
-                    antes do horário marcado — nunca por WhatsApp.
+                    Enviados 12h e 3h antes da consulta. Os textos abaixo valem para o Instagram; o WhatsApp
+                    oficial usa os modelos aprovados pela Meta.
                   </p>
 
                   <form action={updateClinicReminders.bind(null, clinic.id)} className="mt-2 space-y-2">
@@ -219,7 +217,7 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5">
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span className="shrink-0 text-card text-vexo-muted">
-                            1º lembrete · {firstReminderHours}h antes
+                            1º lembrete · 12h antes
                           </span>
                           <span className="truncate text-xs">
                             {reminderPreview(clinic.reminderConfig?.firstMessageTemplate)}
@@ -228,20 +226,6 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                         <span className="shrink-0 text-card text-vexo-muted transition group-open:rotate-180">▾</span>
                       </summary>
                       <div className="space-y-2.5 px-3 pb-3 pt-2.5">
-                        <div>
-                          <label className="mb-1 block text-xs text-vexo-muted" htmlFor="firstReminderHours">
-                            Horas antes
-                          </label>
-                          <input
-                            id="firstReminderHours"
-                            name="firstReminderHours"
-                            type="number"
-                            min={1}
-                            required
-                            defaultValue={firstReminderHours}
-                            className="w-24 rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
-                          />
-                        </div>
                         <TemplateMessageField
                           name="firstMessageTemplate"
                           label="Texto do lembrete"
@@ -258,7 +242,7 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5">
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span className="shrink-0 text-card text-vexo-muted">
-                            2º lembrete · {secondReminderHours}h antes
+                            2º lembrete · 3h antes
                           </span>
                           <span className="truncate text-xs">
                             {reminderPreview(clinic.reminderConfig?.secondMessageTemplate)}
@@ -267,20 +251,6 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
                         <span className="shrink-0 text-card text-vexo-muted transition group-open:rotate-180">▾</span>
                       </summary>
                       <div className="space-y-2.5 px-3 pb-3 pt-2.5">
-                        <div>
-                          <label className="mb-1 block text-xs text-vexo-muted" htmlFor="secondReminderHours">
-                            Horas antes
-                          </label>
-                          <input
-                            id="secondReminderHours"
-                            name="secondReminderHours"
-                            type="number"
-                            min={1}
-                            required
-                            defaultValue={secondReminderHours}
-                            className="w-24 rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
-                          />
-                        </div>
                         <TemplateMessageField
                           name="secondMessageTemplate"
                           label="Texto do lembrete"

@@ -1,17 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  CLOUD_TEMPLATES,
-  buildCloudTemplateBody,
-  buildLeadAlertSummary,
-  LEAD_ALERT_SUMMARY_MAX,
-  buildTemplateCreationBody,
-  decodeCloudTemplateMessage,
-  encodeCloudTemplateMessage,
-  formatAppointmentDateParts,
-  formatReminderWhen,
-  renderCloudTemplate,
-  sanitizeTemplateParam,
-} from "./whatsapp-cloud-templates";
+import { CLOUD_TEMPLATES, buildCloudTemplateBody, buildLeadAlertSummary, LEAD_ALERT_SUMMARY_MAX, buildTemplateCreationBody, decodeCloudTemplateMessage, encodeCloudTemplateMessage, formatAppointmentDateParts, formatReminderWhen, renderCloudTemplate, sanitizeTemplateParam, templateEdgeError } from "./whatsapp-cloud-templates";
 
 describe("sanitizeTemplateParam", () => {
   it("tira quebra de linha/tab e espaços repetidos (a Meta recusa)", () => {
@@ -97,5 +85,15 @@ describe("buildLeadAlertSummary ({{resumo}} do aviso ao vendedor)", () => {
     expect(out.length).toBeLessThanOrEqual(LEAD_ALERT_SUMMARY_MAX);
     expect(out.startsWith("palavra palavra")).toBe(true);
     expect(out.endsWith("…")).toBe(true);
+  });
+});
+
+describe("templateEdgeError", () => {
+  it("recusa variável no começo ou no fim, mesmo com pontuação", () => {
+    expect(templateEdgeError("Endereço: {{endereco}}.")).not.toBeNull();
+    expect(templateEdgeError("{{nome}}, tudo bem?")).not.toBeNull();
+  });
+  it("aceita todos os modelos atuais", () => {
+    for (const t of CLOUD_TEMPLATES) expect(templateEdgeError(t.body)).toBeNull();
   });
 });
