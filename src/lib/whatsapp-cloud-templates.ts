@@ -2,7 +2,7 @@
 // automáticos: confirmação de agendamento e lembretes (clínica) e aviso de
 // lead ao vendedor (loja). Modelo é ativo de CADA conta de WhatsApp da Meta
 // (WABA) — não existe compartilhamento entre contas de clientes —, então
-// cada cliente precisa ter os 3 criados e aprovados na própria conta (ver
+// cada cliente precisa ter os 4 criados e aprovados na própria conta (ver
 // submitWhatsappCloudTemplates).
 //
 // Parâmetros NOMEADOS (parameter_format NAMED): o envio passa cada valor
@@ -12,49 +12,67 @@ import { prisma } from "@/lib/prisma";
 import { decryptToken } from "@/lib/crypto";
 import { graphRequest } from "@/lib/whatsapp-cloud";
 import { startOfBrazilDay } from "@/lib/timezone";
+import { PUBLIC_APP_URL } from "@/lib/public-url";
+import { ADDRESS_CARD_MAPS_BUTTON, ADDRESS_CARD_WAZE_BUTTON } from "@/lib/clinic-location";
 
 export const CLOUD_TEMPLATE_LANGUAGE = "pt_BR";
 
-export type CloudTemplateName = "vexo_confirmacao_agendamento" | "vexo_lembrete_consulta" | "vexo_aviso_lead";
+export type CloudTemplateName =
+  | "vexo_confirmacao_botoes"
+  | "vexo_lembrete_12h"
+  | "vexo_lembrete_3h"
+  | "vexo_aviso_lead"
+  // Antigos (não são mais criados): seguem enviados enquanto o novo não for aprovado.
+  | "vexo_confirmacao_agendamento"
+  | "vexo_lembrete_consulta";
 
 type TemplateDefinition = {
   name: CloudTemplateName;
   label: string;
   body: string;
-  // Exemplo de cada parâmetro (a Meta exige na criação).
+  // Exemplo de cada parâmetro do corpo (a Meta exige na criação).
   examples: Record<string, string>;
+  // Botões de link: <domínio público>/<path>/<id da conta> (rotas /m e /w).
+  buttons?: { text: string; path: "m" | "w" }[];
+  // Modelo antigo que este substitui.
+  replaces?: CloudTemplateName;
 };
+
+const ADDRESS_EXAMPLE = "Rua das Flores, 100 - Centro, São Paulo - SP";
+const EXAMPLES = { nome: "Ana", clinica: "Clínica Exemplo", data: "sexta-feira, 05/09", quando: "amanhã (05/09)", hora: "15h", endereco: ADDRESS_EXAMPLE };
 
 export const CLOUD_TEMPLATES: readonly TemplateDefinition[] = [
   {
-    name: "vexo_confirmacao_agendamento",
+    name: "vexo_confirmacao_botoes",
     label: "Confirmação do agendamento",
     body:
-      "Olá, {{nome}}. Seu agendamento na {{clinica}} está confirmado para {{data}}, às {{hora}}.\n" +
-      "Endereço: {{endereco}}.\n" +
-      "Se precisar remarcar, responda esta mensagem.",
-    examples: {
-      nome: "Ana",
-      clinica: "Clínica Exemplo",
-      data: "sexta-feira, 05/09",
-      hora: "15h",
-      endereco: "Rua das Flores, 100 - Centro, São Paulo - SP",
-    },
+      "Oi, {{nome}}! Seu horário está confirmado 😊\n" +
+      "Esperamos você na {{clinica}} no dia {{data}}, às {{hora}}.\n" +
+      "Endereço: {{endereco}}.",
+    examples: { nome: EXAMPLES.nome, clinica: EXAMPLES.clinica, data: EXAMPLES.data, hora: EXAMPLES.hora, endereco: EXAMPLES.endereco },
+    buttons: [
+      { text: ADDRESS_CARD_MAPS_BUTTON, path: "m" },
+      { text: ADDRESS_CARD_WAZE_BUTTON, path: "w" },
+    ],
+    replaces: "vexo_confirmacao_agendamento",
   },
   {
-    name: "vexo_lembrete_consulta",
-    label: "Lembrete da consulta",
+    name: "vexo_lembrete_12h",
+    label: "Lembrete 12h antes",
     body:
-      "Olá, {{nome}}. Lembrete: sua consulta na {{clinica}} é {{quando}}, às {{hora}}.\n" +
-      "Endereço: {{endereco}}.\n" +
-      "Se precisar remarcar, responda esta mensagem.",
-    examples: {
-      nome: "Ana",
-      clinica: "Clínica Exemplo",
-      quando: "amanhã (05/09)",
-      hora: "15h",
-      endereco: "Rua das Flores, 100 - Centro, São Paulo - SP",
-    },
+      "Oi, {{nome}}! Passando para lembrar da sua consulta na {{clinica}}, {{quando}}, às {{hora}}. Vai ser um prazer receber você!\n" +
+      "Endereço: {{endereco}}.",
+    examples: { nome: EXAMPLES.nome, clinica: EXAMPLES.clinica, quando: EXAMPLES.quando, hora: EXAMPLES.hora, endereco: EXAMPLES.endereco },
+    replaces: "vexo_lembrete_consulta",
+  },
+  {
+    name: "vexo_lembrete_3h",
+    label: "Lembrete 3h antes",
+    body:
+      "Oi, {{nome}}! Daqui a pouco é a sua consulta na {{clinica}}, hoje às {{hora}}. Já estamos te esperando!\n" +
+      "Endereço: {{endereco}}.",
+    examples: { nome: EXAMPLES.nome, clinica: EXAMPLES.clinica, hora: EXAMPLES.hora, endereco: EXAMPLES.endereco },
+    replaces: "vexo_lembrete_consulta",
   },
   {
     name: "vexo_aviso_lead",
@@ -73,9 +91,35 @@ export const CLOUD_TEMPLATES: readonly TemplateDefinition[] = [
   },
 ];
 
+const LEGACY_TEMPLATES: readonly TemplateDefinition[] = [
+  {
+    name: "vexo_confirmacao_agendamento",
+    label: "Confirmação do agendamento (antigo)",
+    body:
+      "Olá, {{nome}}. Seu agendamento na {{clinica}} está confirmado para {{data}}, às {{hora}}.\n" +
+      "Endereço: {{endereco}}.\n" +
+      "Se precisar remarcar, responda esta mensagem.",
+    examples: {},
+  },
+  {
+    name: "vexo_lembrete_consulta",
+    label: "Lembrete da consulta (antigo)",
+    body:
+      "Olá, {{nome}}. Lembrete: sua consulta na {{clinica}} é {{quando}}, às {{hora}}.\n" +
+      "Endereço: {{endereco}}.\n" +
+      "Se precisar remarcar, responda esta mensagem.",
+    examples: {},
+  },
+];
+
+function findTemplate(name: string): TemplateDefinition | undefined {
+  return [...CLOUD_TEMPLATES, ...LEGACY_TEMPLATES].find((t) => t.name === name);
+}
+
 // Envio já pronto pra fila (Message.whatsappTemplate, ver dispatch.ts):
-// modelo + valores + destino opcional (sem destino = telefone do lead).
-export type CloudTemplateMessage = { name: CloudTemplateName; params: Record<string, string>; to?: string };
+// modelo + valores + destino opcional (sem destino = telefone do lead) + id da
+// conta pros botões de link.
+export type CloudTemplateMessage = { name: CloudTemplateName; params: Record<string, string>; to?: string; linkId?: string };
 
 export function encodeCloudTemplateMessage(message: CloudTemplateMessage): string {
   return JSON.stringify(message);
@@ -85,7 +129,7 @@ export function decodeCloudTemplateMessage(raw: string | null | undefined): Clou
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as CloudTemplateMessage;
-    if (!CLOUD_TEMPLATES.some((t) => t.name === parsed?.name) || typeof parsed.params !== "object" || !parsed.params) return null;
+    if (!findTemplate(parsed?.name) || typeof parsed.params !== "object" || !parsed.params) return null;
     return parsed;
   } catch {
     return null;
@@ -109,8 +153,11 @@ export function buildLeadAlertSummary(reason: string | null | undefined, recentM
   return sanitizeTemplateParam(reason?.trim() || leadLines.join(" / "), LEAD_ALERT_SUMMARY_MAX);
 }
 
-// Corpo da requisição de envio de um modelo com parâmetros nomeados.
+// Corpo da requisição de envio de um modelo com parâmetros nomeados. Só vão
+// os parâmetros que o texto do modelo usa (a Meta recusa sobra).
 export function buildCloudTemplateBody(to: string, message: CloudTemplateMessage): Record<string, unknown> {
+  const definition = findTemplate(message.name)!;
+  const buttons = message.linkId ? (definition.buttons ?? []) : [];
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
@@ -122,12 +169,18 @@ export function buildCloudTemplateBody(to: string, message: CloudTemplateMessage
       components: [
         {
           type: "body",
-          parameters: Object.entries(message.params).map(([name, value]) => ({
+          parameters: Array.from(definition.body.matchAll(/\{\{(\w+)\}\}/g), ([, name]) => ({
             type: "text",
             parameter_name: name,
-            text: sanitizeTemplateParam(value),
+            text: sanitizeTemplateParam(message.params[name!]),
           })),
         },
+        ...buttons.map((_, index) => ({
+          type: "button",
+          sub_type: "url",
+          index: String(index),
+          parameters: [{ type: "text", text: message.linkId }],
+        })),
       ],
     },
   };
@@ -170,6 +223,19 @@ export function buildTemplateCreationBody(t: TemplateDefinition): Record<string,
           body_text_named_params: Object.entries(t.examples).map(([param_name, example]) => ({ param_name, example })),
         },
       },
+      ...(t.buttons
+        ? [
+            {
+              type: "BUTTONS",
+              buttons: t.buttons.map((b) => ({
+                type: "URL",
+                text: b.text,
+                url: `${PUBLIC_APP_URL}/${b.path}/{{1}}`,
+                example: ["exemplo"],
+              })),
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -235,11 +301,19 @@ export async function submitWhatsappCloudTemplates(clinicId: string): Promise<{ 
   return { created, errors };
 }
 
+// Data do conjunto atual de modelos: conta que enviou antes disso recebe os
+// novos pelo worker, uma vez. Mudou CLOUD_TEMPLATES, avance a data (nunca no
+// futuro, senão repete a cada minuto).
+const TEMPLATE_SET_SINCE = new Date("2026-12-23T03:45:00Z");
+
 // Worker (a cada minuto): cria os modelos nas contas recém-conectadas (ou
 // reconectadas). Uma tentativa por conexão — erro fica na tela WhatsApp
 // oficial e o botão "Enviar modelos para aprovação" tenta de novo; nunca em loop.
 export async function submitPendingWhatsappCloudTemplates(): Promise<{ accounts: number }> {
-  const pending = await prisma.whatsappCloudAccount.findMany({ where: { templatesSubmittedAt: null }, select: { id: true, clinicId: true } });
+  const pending = await prisma.whatsappCloudAccount.findMany({
+    where: { OR: [{ templatesSubmittedAt: null }, { templatesSubmittedAt: { lt: TEMPLATE_SET_SINCE } }] },
+    select: { id: true, clinicId: true },
+  });
   for (const account of pending) {
     try {
       await submitWhatsappCloudTemplates(account.clinicId);
@@ -260,23 +334,40 @@ export async function submitPendingWhatsappCloudTemplates(): Promise<{ accounts:
 // Envio
 // ---------------------------------------------------------------------------
 
+// Modelo novo ainda não aprovado (ou aprovado como marketing) e o antigo
+// aprovado na conta: vai o antigo. Sem conseguir consultar a Meta, vai o
+// antigo (o já aprovado nas contas conectadas antes).
+async function resolveTemplate(wabaId: string, token: string, message: CloudTemplateMessage): Promise<CloudTemplateMessage> {
+  const replaces = findTemplate(message.name)?.replaces;
+  if (!replaces) return message;
+  const remote = await fetchRemoteTemplates(wabaId, token).catch(() => null);
+  // shortcut: consulta a Meta a cada envio; guardar o status no banco se o volume pesar.
+  if (!remote) return { ...message, name: replaces };
+  const approved = (name: string) => remote.find((r) => r.name === name && r.status === "APPROVED");
+  const next = approved(message.name);
+  if (next && next.category !== "MARKETING") return message;
+  return approved(replaces) ? { ...message, name: replaces } : message;
+}
+
 // Uma tentativa só (sem retry): quem chama grava "não enviou" + motivo.
 export async function sendCloudTemplateMessage(
-  account: { phoneNumberId: string; accessTokenEnc: string },
+  account: { wabaId: string; phoneNumberId: string; accessTokenEnc: string },
   to: string,
   message: CloudTemplateMessage
-): Promise<{ waMessageId: string | null }> {
+): Promise<{ waMessageId: string | null; content: string }> {
+  const token = decryptToken(account.accessTokenEnc);
+  const resolved = await resolveTemplate(account.wabaId, token, message);
   const data = await graphRequest<{ messages?: { id: string }[] }>(`${account.phoneNumberId}/messages`, {
     method: "POST",
-    token: decryptToken(account.accessTokenEnc),
-    body: buildCloudTemplateBody(to, message),
+    token,
+    body: buildCloudTemplateBody(to, resolved),
   });
-  return { waMessageId: data.messages?.[0]?.id ?? null };
+  return { waMessageId: data.messages?.[0]?.id ?? null, content: renderCloudTemplate(resolved) };
 }
 
 // Texto do modelo já preenchido — vai no `content` da Message (histórico da
 // conversa e tela Status), igual ao que o lead lê.
 export function renderCloudTemplate(message: CloudTemplateMessage): string {
-  const body = CLOUD_TEMPLATES.find((t) => t.name === message.name)?.body ?? "";
+  const body = findTemplate(message.name)?.body ?? "";
   return body.replace(/\{\{(\w+)\}\}/g, (_, key: string) => sanitizeTemplateParam(message.params[key]));
 }

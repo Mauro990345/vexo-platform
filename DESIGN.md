@@ -1597,6 +1597,11 @@ caixa por cima (`absolute`, `shadow-xl`) com o status de cada modelo, o texto e 
 modelos para aprovação" (contorno, tamanho do "Desconectar"). Motivo: a tela precisa caber em
 680x600 sem rolar (vídeo de revisão da Meta, ver `page.layout.test.ts`).
 
+- **Modelos X/4**: caixa com rolagem própria (`max-h-[70vh]`); a confirmação mostra a linha "Botões:
+  Abrir no Google Maps · Abrir no Waze". Enquanto um modelo novo não é aprovado, o antigo segue saindo.
+- **Desconectar**: abre janelinha (`DisconnectConfirmButton`, `<dialog>` nativo, `w-72`) com a pergunta
+  "Desconectar o WhatsApp oficial?" e só "Cancelar" (contorno neutro) e "Desconectar" (contorno error).
+
 ## Link combinado (`/conectar/[token]`) — WhatsApp oficial incluído
 
 Página pública do cliente (sem login), aberta pelo "Gerar link combinado (Instagram + Google
