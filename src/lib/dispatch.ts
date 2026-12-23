@@ -121,7 +121,7 @@ async function fetchDueMessages() {
               // incompatibilidade de client-desatualizado-vs-schema-atual
               // por completo, independente de dessincronia de deploy.
               instagramAccount: { select: { accessTokenEnc: true, igUserId: true } },
-              whatsappCloudAccount: { select: { phoneNumberId: true, accessTokenEnc: true } },
+              whatsappCloudAccount: { select: { wabaId: true, phoneNumberId: true, accessTokenEnc: true } },
             },
           },
         },
@@ -268,9 +268,9 @@ async function dispatchOneMessage(
         return { status: "failed", nextChainLink: null };
       }
       try {
-        const { waMessageId } = await sendCloudTemplateMessage(account, normalizeCloudRecipient(rawTo), template);
+        const { waMessageId, content } = await sendCloudTemplateMessage(account, normalizeCloudRecipient(rawTo), template);
         const sentAtCloud = new Date();
-        await prisma.message.update({ where: { id: message.id }, data: { status: "SENT", sentAt: sentAtCloud, waMessageId } });
+        await prisma.message.update({ where: { id: message.id }, data: { status: "SENT", sentAt: sentAtCloud, waMessageId, content } });
         // Aviso ao vendedor (SYSTEM) não conta como atividade da conversa com o lead.
         if (message.sender !== "SYSTEM") {
           await prisma.conversation.update({

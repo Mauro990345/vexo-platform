@@ -561,7 +561,7 @@ describe("processReminders — conta com WhatsApp oficial", () => {
     const data = messageCreateMock.mock.calls[0]![0].data;
     expect(data).toMatchObject({ channel: "WHATSAPP", status: "PENDING", conversationId: "conv-1" });
     expect(JSON.parse(data.whatsappTemplate)).toMatchObject({
-      name: "vexo_lembrete_consulta",
+      name: "vexo_lembrete_12h",
       params: { nome: "Maria", clinica: "Clínica Bela Vida", endereco: "Rua A, 1" },
     });
   });

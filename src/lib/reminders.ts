@@ -125,8 +125,10 @@ export async function processReminders(): Promise<{ sent: number }> {
       if (appt.clinic.whatsappCloudAccount && appt.lead.phone) {
         const conversation = await prisma.conversation.findFirst({ where: { leadId: appt.lead.id }, orderBy: { createdAt: "desc" } });
         if (conversation) {
+          // "Daqui a pouco... hoje" só pro lembrete curto que sai no próprio dia.
+          const isShort = hoursBefore <= 6 && startOfBrazilDay(appt.scheduledAt).getTime() === startOfBrazilDay(now).getTime();
           const reminder: CloudTemplateMessage = {
-            name: "vexo_lembrete_consulta",
+            name: isShort ? "vexo_lembrete_3h" : "vexo_lembrete_12h",
             params: {
               nome: normalizeFirstNameForTemplate(appt.lead.name) ?? "tudo bem",
               clinica: appt.clinic.name,

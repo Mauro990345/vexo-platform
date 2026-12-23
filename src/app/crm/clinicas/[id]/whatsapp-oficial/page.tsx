@@ -6,7 +6,7 @@ import { getWhatsappCloudPublicConfig } from "@/lib/whatsapp-cloud";
 import { formatBrazilianPhoneForDisplay } from "@/lib/whatsapp";
 import { WhatsappEmbeddedSignupButton } from "@/components/WhatsappEmbeddedSignupButton";
 import { WhatsappCloudTestForm } from "@/components/WhatsappCloudTestForm";
-import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
+import { DisconnectConfirmButton } from "@/components/DisconnectConfirmButton";
 import { LocalDateTime } from "@/components/LocalDateTime";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { WhatsappCloudTemplatesButton } from "@/components/WhatsappCloudTemplatesButton";
@@ -123,12 +123,10 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
 
           {account ? (
             <form action={disconnectWhatsappCloudAction.bind(null, clinic.id)}>
-              <ConfirmSubmitButton
-                confirmMessage="Desconectar o WhatsApp oficial desta conta? O número continua funcionando no app do celular."
+              <DisconnectConfirmButton
+                question="Desconectar o WhatsApp oficial?"
                 className="rounded-control border border-vexo-error/40 px-1.5 py-0.5 text-meta font-medium text-vexo-error hover:bg-vexo-error/10"
-              >
-                Desconectar
-              </ConfirmSubmitButton>
+              />
             </form>
           ) : config.missing.length === 0 ? (
             <WhatsappEmbeddedSignupButton
@@ -164,10 +162,10 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
                     ? "modelos: erro"
                     : `modelos ${templates.filter((t) => t.status === "APPROVED").length}/${CLOUD_TEMPLATES.length}${account.templatesError ? " · erro" : ""}`}
                 </summary>
-                <div className="absolute right-0 z-10 mt-1 w-[26rem] max-w-[90vw] space-y-1 rounded-block border border-vexo-border bg-vexo-surface p-block text-vexo-fg shadow-xl">
+                <div className="absolute right-0 z-10 mt-1 max-h-[70vh] w-[26rem] max-w-[90vw] overflow-y-auto space-y-1 rounded-block border border-vexo-border bg-vexo-surface p-block text-vexo-fg shadow-xl">
                   <p className="text-vexo-muted">
-                    Confirmação, lembretes e aviso ao vendedor saem por estes modelos. Cada conta de WhatsApp precisa
-                    ter os seus aprovados pela Meta.
+                    Confirmação, lembretes e aviso ao vendedor saem por estes modelos. Enquanto um novo não for
+                    aprovado pela Meta, o antigo continua sendo enviado.
                   </p>
                   {templatesError && (
                     <p className="truncate text-vexo-error" title={templatesError}>
@@ -195,6 +193,7 @@ export default async function ClinicWhatsappOficialPage({ params }: { params: { 
                             </span>
                           </div>
                           <p className="whitespace-pre-line text-vexo-muted">{t.body}</p>
+                          {t.buttons && <p className="text-vexo-muted">Botões: {t.buttons.map((b) => b.text).join(" · ")}</p>}
                           {remote?.rejectedReason && <p className="text-vexo-error">Motivo: {remote.rejectedReason}</p>}
                         </li>
                       );
