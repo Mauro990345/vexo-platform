@@ -1223,7 +1223,7 @@ model ReminderConfig {
   clinicId String @unique
   clinic   Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
-  hoursBefore Int[] @default([24, 3])
+  hoursBefore Int[] @default([24, 3]) // sem uso: lembretes fixos em 12h e 3h (reminders.ts)
 
   // Texto de cada lembrete, editável por clínica — aceita {{primeiro_nome}}
   // e {{data_horario}} (ver applyReminderTemplate em src/lib/whatsapp.ts).

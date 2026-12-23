@@ -3871,7 +3871,7 @@ async function maybeSendWhatsappConfirmation(params: { clinicId: string; convers
   const location = clinic.accountType === "CLINIC" && !viaCloud ? buildWhatsappClinicLocation(clinic) : null;
   const cloudConfirmation: CloudTemplateMessage | null = viaCloud
     ? {
-        name: "vexo_confirmacao_botoes",
+        name: "vexo_confirmacao_botoes_v2",
         linkId: clinic.id,
         params: {
           nome: leadFirstName,

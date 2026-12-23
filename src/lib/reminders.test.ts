@@ -41,13 +41,13 @@ import { processReminders } from "@/lib/reminders";
 
 const NOW = new Date("2026-10-09T12:00:00.000Z");
 
-// Agendamento daqui a exatamente 24h — bate o gatilho do 1º lembrete
-// padrão (hoursBefore=24, ver DEFAULT em reminders.ts) no instante em que
+// Agendamento daqui a exatamente 12h — bate o gatilho do 1º lembrete
+// (fixo em 12h, ver reminders.ts) no instante em que
 // "agora" é NOW, sem precisar avançar relógio dentro do teste.
 function buildAppointment(overrides: Partial<Record<string, unknown>> = {}) {
   return {
     id: "appt-1",
-    scheduledAt: new Date(NOW.getTime() + 24 * 60 * 60 * 1000),
+    scheduledAt: new Date(NOW.getTime() + 12 * 60 * 60 * 1000),
     // Marcado bem antes (dias atrás) por padrão — mais de 24h de
     // antecedência, pra não disparar sozinha a nova regra de "marcado em
     // cima da hora" nos testes que não são sobre ela (ver describe
@@ -96,7 +96,7 @@ describe("processReminders — sempre por Instagram, nunca por WhatsApp", () => 
     expect(result.sent).toBe(1);
     expect(sendInstagramMessageMock).toHaveBeenCalledTimes(1);
     expect(reminderLogCreateMock).toHaveBeenCalledWith({
-      data: { appointmentId: "appt-1", hoursBefore: 24, channel: "instagram" },
+      data: { appointmentId: "appt-1", hoursBefore: 12, channel: "instagram" },
     });
   });
 
@@ -268,138 +268,54 @@ describe("processReminders — lembrete também grava em Message (visível pra I
   });
 });
 
-// Pedido explícito: lembrete mais longo (maior valor configurado) nunca sai
-// quando o lead marcou com 24h ou menos de antecedência — senão ele chega
-// poucas horas depois de marcar, deixando óbvio que é automático.
-describe("processReminders — regra de antecedência (24h ou menos ao marcar)", () => {
+// Um lembrete só sai se faltarem pelo menos 6h entre marcar (ou remarcar) e o
+// horário em que ele sairia. Exemplos do pedido.
+describe("processReminders — intervalo mínimo de 6h depois de marcar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
-    vi.setSystemTime(NOW);
     sendInstagramMessageMock.mockResolvedValue({ messageId: "ig-msg-1" });
     reminderLogCreateMock.mockResolvedValue({});
     conversationFindFirstMock.mockResolvedValue(null);
-    messageCreateMock.mockResolvedValue({});
     ensureLeadFirstNameFromInstagramMock.mockResolvedValue(undefined);
   });
+  afterEach(() => vi.useRealTimers());
 
-  afterEach(() => {
-    vi.useRealTimers();
+  async function run(confirmed: string, scheduled: string, now: string, overrides: Record<string, unknown> = {}) {
+    reminderLogCreateMock.mockClear();
+    vi.setSystemTime(parseBrazilLocalDateTime(now));
+    appointmentFindManyMock.mockResolvedValue([
+      buildAppointment({
+        scheduledAt: parseBrazilLocalDateTime(scheduled),
+        scheduleConfirmedAt: parseBrazilLocalDateTime(confirmed),
+        ...overrides,
+      }),
+    ]);
+    await processReminders();
+    return reminderLogCreateMock.mock.calls.map((c) => c[0].data.hoursBefore);
+  }
+
+  it("marcou às 20h pra 9h: o de 12h (21h, 1h depois) não sai; o de 3h sai", async () => {
+    expect(await run("2026-10-09T20:00", "2026-10-10T09:00", "2026-10-09T21:00")).toEqual([]);
+    expect(await run("2026-10-09T20:00", "2026-10-10T09:00", "2026-10-10T07:00")).toEqual([3]);
   });
 
-  it("marcado com 18h de antecedência (exemplo do pedido): só o lembrete de 3h sai, nunca o de 12h", async () => {
-    const scheduledAt = new Date(NOW.getTime() + 3 * 60 * 60 * 1000); // bate o gatilho do lembrete de 3h agora
-    const appt = buildAppointment({
-      scheduledAt,
-      scheduleConfirmedAt: new Date(scheduledAt.getTime() - 18 * 60 * 60 * 1000), // marcado 18h antes
-      clinic: {
-        reminderConfig: { firstMessageTemplate: null, secondMessageTemplate: null, hoursBefore: [12, 3] },
-        instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
-      },
-    });
-    appointmentFindManyMock.mockResolvedValue([appt]);
-
-    const result = await processReminders();
-
-    expect(result.sent).toBe(1);
-    expect(reminderLogCreateMock).toHaveBeenCalledWith({
-      data: { appointmentId: "appt-1", hoursBefore: 3, channel: "instagram" },
-    });
+  it("marcou com 3 dias de antecedência: saem os dois", async () => {
+    expect(await run("2026-10-07T09:00", "2026-10-10T15:00", "2026-10-10T12:00")).toEqual([12, 3]);
   });
 
-  it("marcado com 42h de antecedência (exemplo do pedido): os dois lembretes saem normalmente", async () => {
-    const scheduledAt = new Date(NOW.getTime() + 3 * 60 * 60 * 1000); // bate o gatilho dos dois agora
-    const appt = buildAppointment({
-      scheduledAt,
-      scheduleConfirmedAt: new Date(scheduledAt.getTime() - 42 * 60 * 60 * 1000),
-      clinic: {
-        reminderConfig: { firstMessageTemplate: null, secondMessageTemplate: null, hoursBefore: [12, 3] },
-        instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
-      },
-    });
-    appointmentFindManyMock.mockResolvedValue([appt]);
-
-    const result = await processReminders();
-
-    expect(result.sent).toBe(2);
+  it("vale pra remarcação (scheduleConfirmedAt recente) e usa createdAt quando ele não existe", async () => {
+    expect(await run("2026-10-10T10:00", "2026-10-10T15:00", "2026-10-10T12:00")).toEqual([]);
+    expect(
+      await run("2026-10-07T09:00", "2026-10-10T15:00", "2026-10-10T12:00", {
+        scheduleConfirmedAt: null,
+        createdAt: parseBrazilLocalDateTime("2026-10-10T10:00"),
+      })
+    ).toEqual([]);
   });
 
-  it("marcado exatamente com 24h de antecedência: ainda conta como 'curto' — só o lembrete mais curto sai", async () => {
-    const scheduledAt = new Date(NOW.getTime() + 2 * 60 * 60 * 1000);
-    const appt = buildAppointment({
-      scheduledAt,
-      scheduleConfirmedAt: new Date(scheduledAt.getTime() - 24 * 60 * 60 * 1000),
-      clinic: {
-        reminderConfig: { firstMessageTemplate: null, secondMessageTemplate: null, hoursBefore: [12, 3] },
-        instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
-      },
-    });
-    appointmentFindManyMock.mockResolvedValue([appt]);
-
-    const result = await processReminders();
-
-    expect(result.sent).toBe(1);
-    expect(reminderLogCreateMock).toHaveBeenCalledWith({
-      data: { appointmentId: "appt-1", hoursBefore: 3, channel: "instagram" },
-    });
-  });
-
-  it("lembrete cujo horário já tinha passado quando o agendamento foi marcado: não sai (mesmo sendo o lembrete curto)", async () => {
-    // Marcado só 2h antes da avaliação: na hora de marcar, o horário do
-    // lembrete de 3h antes já tinha passado (seria antes de marcar).
-    const scheduledAt = new Date(NOW.getTime() + 1 * 60 * 60 * 1000); // avaliação em 1h
-    const appt = buildAppointment({
-      scheduledAt,
-      scheduleConfirmedAt: new Date(scheduledAt.getTime() - 2 * 60 * 60 * 1000), // marcado 2h antes
-      clinic: {
-        reminderConfig: { firstMessageTemplate: null, secondMessageTemplate: null, hoursBefore: [12, 3] },
-        instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
-      },
-    });
-    appointmentFindManyMock.mockResolvedValue([appt]);
-
-    const result = await processReminders();
-
-    expect(result.sent).toBe(0);
-    expect(sendInstagramMessageMock).not.toHaveBeenCalled();
-  });
-
-  it("sem scheduleConfirmedAt (agendamento antigo): usa createdAt como aproximação", async () => {
-    const scheduledAt = new Date(NOW.getTime() + 3 * 60 * 60 * 1000); // bate o gatilho do lembrete de 3h agora
-    const appt = buildAppointment({
-      scheduledAt,
-      scheduleConfirmedAt: null,
-      createdAt: new Date(scheduledAt.getTime() - 18 * 60 * 60 * 1000),
-      clinic: {
-        reminderConfig: { firstMessageTemplate: null, secondMessageTemplate: null, hoursBefore: [12, 3] },
-        instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
-      },
-    });
-    appointmentFindManyMock.mockResolvedValue([appt]);
-
-    const result = await processReminders();
-
-    expect(result.sent).toBe(1);
-    expect(reminderLogCreateMock).toHaveBeenCalledWith({
-      data: { appointmentId: "appt-1", hoursBefore: 3, channel: "instagram" },
-    });
-  });
-
-  it("só um lembrete configurado: a regra de 24h não se aplica (nada pra 'só mandar o mais curto')", async () => {
-    const scheduledAt = new Date(NOW.getTime() + 3 * 60 * 60 * 1000); // bate o gatilho do lembrete de 3h agora
-    const appt = buildAppointment({
-      scheduledAt,
-      scheduleConfirmedAt: new Date(scheduledAt.getTime() - 10 * 60 * 60 * 1000), // marcado 10h antes
-      clinic: {
-        reminderConfig: { firstMessageTemplate: null, secondMessageTemplate: null, hoursBefore: [3] },
-        instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
-      },
-    });
-    appointmentFindManyMock.mockResolvedValue([appt]);
-
-    const result = await processReminders();
-
-    expect(result.sent).toBe(1);
+  it("log antigo de 24h conta como o de 12h (não repete na troca)", async () => {
+    expect(await run("2026-10-07T09:00", "2026-10-10T15:00", "2026-10-10T07:00", { reminderLogs: [{ hoursBefore: 24 }] })).toEqual([]);
   });
 });
 
@@ -427,6 +343,7 @@ describe("processReminders — nunca antes das 7h de Brasília", () => {
     const appt = buildAppointment({
       scheduledAt,
       scheduleConfirmedAt: confirmedAt,
+      reminderLogs: [{ hoursBefore: 12 }],
       clinic: {
         reminderConfig: { firstMessageTemplate: null, secondMessageTemplate: null, hoursBefore: [12, 3] },
         instagramAccount: { accessTokenEnc: "enc-token", igUserId: "ig-user-1" },
@@ -561,7 +478,7 @@ describe("processReminders — conta com WhatsApp oficial", () => {
     const data = messageCreateMock.mock.calls[0]![0].data;
     expect(data).toMatchObject({ channel: "WHATSAPP", status: "PENDING", conversationId: "conv-1" });
     expect(JSON.parse(data.whatsappTemplate)).toMatchObject({
-      name: "vexo_lembrete_12h",
+      name: "vexo_lembrete_12h_v2",
       params: { nome: "Maria", clinica: "Clínica Bela Vida", endereco: "Rua A, 1" },
     });
   });

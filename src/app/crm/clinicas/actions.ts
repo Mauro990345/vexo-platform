@@ -60,7 +60,7 @@ function slugify(name: string): string {
 //   - firstBandDelaySeconds (Clinic): delay "até 1h" do Agente de IA —
 //     também é "configuração do agente" (pedido explícito "e demais
 //     configurações do agente"), não dado específico.
-//   - ReminderConfig: hoursBefore (horários) + firstMessageTemplate/
+//   - ReminderConfig: firstMessageTemplate/
 //     secondMessageTemplate (textos dos 2 lembretes).
 //   - ReactivationConfig: availablePeriods/defaultPeriods (prazos de
 //     retorno) + dailyWhatsappLimit (limite diário Reativação+Faltou).
@@ -123,7 +123,7 @@ export async function createClinic(formData: FormData) {
         select: {
           aiSystemPrompt: true,
           firstBandDelaySeconds: true,
-          reminderConfig: { select: { hoursBefore: true, firstMessageTemplate: true, secondMessageTemplate: true } },
+          reminderConfig: { select: { firstMessageTemplate: true, secondMessageTemplate: true } },
           reactivationConfig: { select: { availablePeriods: true, defaultPeriods: true, dailyWhatsappLimit: true } },
           hotLeadConfig: { select: { dailyLimit: true } },
         },
@@ -147,15 +147,7 @@ export async function createClinic(formData: FormData) {
       pilotEndsAt: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000),
       ...(source?.aiSystemPrompt != null ? { aiSystemPrompt: source.aiSystemPrompt } : {}),
       ...(source ? { firstBandDelaySeconds: source.firstBandDelaySeconds } : {}),
-      // hoursBefore sempre criado (comportamento de sempre, com ou sem
-      // snapshot) — só os valores mudam quando há origem com reminderConfig
-      // próprio; sem origem (ou origem sem reminderConfig ainda salvo), cai
-      // no default de sempre [24, 3].
-      reminderConfig: {
-        create: source?.reminderConfig
-          ? { ...source.reminderConfig }
-          : { hoursBefore: [24, 3] },
-      },
+      reminderConfig: { create: source?.reminderConfig ? { ...source.reminderConfig } : {} },
       ...(source?.reactivationConfig ? { reactivationConfig: { create: { ...source.reactivationConfig } } } : {}),
       ...(source?.hotLeadConfig ? { hotLeadConfig: { create: { ...source.hotLeadConfig } } } : {}),
     },
@@ -386,22 +378,12 @@ export async function updateClinicSettings(clinicId: string, formData: FormData)
 //
 // Decisão de produto: os lembretes de agendamento voltam (tinham sido
 // removidos por entendimento errado de que a tela nunca era usada — ver
-// histórico). Mesma validação/formato de antes: dois campos numéricos de
-// horas (não um texto livre "24,3" — digitação solta é sujeita a erro de
-// formatação) e dois textos opcionais (null = usa o texto padrão fixo,
+// histórico). Horários fixos (12h e 3h, ver reminders.ts); só os dois textos
+// opcionais (null = usa o texto padrão fixo,
 // ver formatReminderMessage/applyReminderTemplate em src/lib/whatsapp.ts).
 export async function updateClinicReminders(clinicId: string, formData: FormData) {
   await requireInternalSession();
 
-  const firstReminderHours = parseInt(String(formData.get("firstReminderHours") ?? ""), 10);
-  const secondReminderHours = parseInt(String(formData.get("secondReminderHours") ?? ""), 10);
-  if (!Number.isFinite(firstReminderHours) || firstReminderHours <= 0) {
-    throw new Error("Informe um número de horas válido (maior que zero) para o 1º lembrete.");
-  }
-  if (!Number.isFinite(secondReminderHours) || secondReminderHours <= 0) {
-    throw new Error("Informe um número de horas válido (maior que zero) para o 2º lembrete.");
-  }
-  const hoursBefore = [firstReminderHours, secondReminderHours];
   const firstMessageTemplate = String(formData.get("firstMessageTemplate") ?? "").trim() || null;
   const secondMessageTemplate = String(formData.get("secondMessageTemplate") ?? "").trim() || null;
 
@@ -410,8 +392,8 @@ export async function updateClinicReminders(clinicId: string, formData: FormData
     data: {
       reminderConfig: {
         upsert: {
-          create: { hoursBefore, firstMessageTemplate, secondMessageTemplate },
-          update: { hoursBefore, firstMessageTemplate, secondMessageTemplate },
+          create: { firstMessageTemplate, secondMessageTemplate },
+          update: { firstMessageTemplate, secondMessageTemplate },
         },
       },
     },
