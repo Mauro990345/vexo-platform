@@ -11,11 +11,11 @@ import {
   deleteFollowUpStep,
   moveFollowUpStep,
   updateFollowUpSettings,
-  updateNoShowFirstStepDelay,
   updatePanelCardSettings,
 } from "./actions";
 import { noShowGroupHelp, neverScheduledGroupHelp, hotLeadGroupHelp, REACTIVATION_GROUP_HELP } from "@/lib/panel-card-group-help";
 import { noShowStepLabel } from "@/lib/no-show-cards";
+import { NO_SHOW_SEQUENCE } from "@/lib/whatsapp-cloud-templates";
 
 function preview(text: string, max = 70): string {
   const oneLine = text.replace(/\s+/g, " ").trim();
@@ -26,16 +26,10 @@ function StepList({
   steps,
   trigger,
   firstStepLabel,
-  allowAddStep = true,
 }: {
   steps: FollowUpStep[];
   trigger: FollowUpTrigger;
   firstStepLabel: string;
-  // Item 7 (rodada atual) — "Não compareceu" perde o bloco "Adicionar
-  // passo" por completo (fica só com os 2 passos já existentes, editáveis
-  // normalmente); "Parou de responder" continua podendo adicionar passos,
-  // sem nenhuma mudança.
-  allowAddStep?: boolean;
 }) {
   return (
     <div className="space-y-3">
@@ -178,8 +172,7 @@ function StepList({
         ))}
       </div>
 
-      {allowAddStep && (
-        <form action={addFollowUpStep.bind(null, trigger)} className="space-y-2.5 rounded-block border border-dashed border-vexo-border p-block">
+      <form action={addFollowUpStep.bind(null, trigger)} className="space-y-2.5 rounded-block border border-dashed border-vexo-border p-block">
           <h3 className="text-xs font-medium text-vexo-muted">Adicionar passo {steps.length + 1}</h3>
 
           <div>
@@ -225,7 +218,6 @@ function StepList({
             Adicionar passo
           </Button>
         </form>
-      )}
     </div>
   );
 }
@@ -238,10 +230,9 @@ function StepList({
 // isStore: na Loja só aparece o que serve pra venda (quem parou de responder). Os grupos de clínica
 // do "Cards do Painel" ficam só ocultos (class hidden) — continuam no mesmo <form>, então salvar não apaga os textos deles.
 export async function FollowUpView({ isStore = false }: { isStore?: boolean } = {}) {
-  const [silenceSteps, noShowSteps, settings, noShowCardSettings, neverScheduledCardSettings, reactivationMessagesConfig, hotLeadMessagesConfig] =
+  const [silenceSteps, settings, noShowCardSettings, neverScheduledCardSettings, reactivationMessagesConfig, hotLeadMessagesConfig] =
     await Promise.all([
       prisma.followUpStep.findMany({ where: { trigger: "SILENCE" }, orderBy: { order: "asc" } }),
-      prisma.followUpStep.findMany({ where: { trigger: "NO_SHOW" }, orderBy: { order: "asc" } }),
       prisma.followUpSettings.findUnique({ where: { id: "singleton" } }),
       prisma.noShowCardSettings.findUnique({ where: { id: "singleton" } }),
       prisma.neverScheduledCardSettings.findUnique({ where: { id: "singleton" } }),
@@ -344,44 +335,22 @@ export async function FollowUpView({ isStore = false }: { isStore?: boolean } = 
                   Painel — nunca automaticamente.
                 </p>
 
-                {noShowSteps.length > 0 && (
-                  <form
-                    action={updateNoShowFirstStepDelay}
-                    className="mt-5 flex flex-wrap items-end gap-2.5 rounded-block bg-vexo-surface p-block"
-                  >
-                    <div>
-                      <label className="mb-1 block text-xs text-vexo-muted" htmlFor="noShowFirstDelay">
-                        Enviar a primeira mensagem depois de
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          id="noShowFirstDelay"
-                          name="offsetHours"
-                          type="number"
-                          min={1}
-                          required
-                          defaultValue={noShowSteps[0]!.offsetHours}
-                          className="w-20 rounded-lg border border-vexo-border bg-vexo-bg px-2.5 py-1.5 text-xs outline-none focus:border-vexo-accent"
-                        />
-                        <span className="text-xs text-vexo-muted">
-                          horas após o clique em "Não compareceu"
-                        </span>
-                      </div>
-                    </div>
-                    <Button type="submit" variant="primary">
-                      Salvar prazo
-                    </Button>
-                  </form>
-                )}
+                <p className="mt-1 text-xs text-vexo-muted">
+                  Vai pelo WhatsApp oficial e para se a pessoa responder ou remarcar. O status de cada
+                  modelo aparece na tela WhatsApp oficial da conta.
+                </p>
 
-                <div className="mt-5">
-                  <StepList
-                    steps={noShowSteps}
-                    trigger="NO_SHOW"
-                    firstStepLabel="Enviado quantas horas após marcar como não compareceu"
-                    allowAddStep={false}
-                  />
-                </div>
+                <ol className="mt-4 space-y-2">
+                  {NO_SHOW_SEQUENCE.map((step, i) => (
+                    <li key={step.name} className="rounded-block bg-vexo-surface px-3 py-2.5">
+                      <p className="text-card text-vexo-muted">
+                        Passo {i + 1} ·{" "}
+                        {i === 0 ? `${step.offsetHours}h após "Não compareceu"` : `+${step.offsetHours}h`}
+                      </p>
+                      <p className="mt-0.5 text-xs">{step.body}</p>
+                    </li>
+                  ))}
+                </ol>
               </section>
             ),
           },

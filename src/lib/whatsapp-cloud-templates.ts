@@ -22,6 +22,7 @@ export type CloudTemplateName =
   | "vexo_lembrete_12h_v2"
   | "vexo_lembrete_3h_v2"
   | "vexo_aviso_lead"
+  | `vexo_faltou_${1 | 2 | 3 | 4 | 5}`
   // Antigos (não são mais criados): seguem enviados enquanto o novo não for aprovado.
   | "vexo_confirmacao_agendamento"
   | "vexo_lembrete_consulta";
@@ -40,6 +41,17 @@ type TemplateDefinition = {
 
 const ADDRESS_EXAMPLE = "Rua das Flores, 100 - Centro, São Paulo - SP";
 const EXAMPLES = { nome: "Ana", clinica: "Clínica Exemplo", data: "sexta-feira, 05/09", quando: "amanhã (05/09)", hora: "15h", endereco: ADDRESS_EXAMPLE };
+
+// Sequência "Não compareceu" (follow-up.ts): textos e prazos fixos, porque cada
+// passo é um modelo aprovado pela Meta. O prazo do 1º conta do clique em "Não
+// compareceu"; os demais, do envio anterior.
+export const NO_SHOW_SEQUENCE: readonly { offsetHours: number; name: CloudTemplateName; body: string }[] = [
+  { offsetHours: 3, name: "vexo_faltou_1", body: "Oi, {{nome}}! Sentimos sua falta na avaliação. Está tudo bem por aí?" },
+  { offsetHours: 24, name: "vexo_faltou_2", body: "Oi, {{nome}}! Imprevistos acontecem, sem problema. Quer que eu veja um novo horário para a sua avaliação?" },
+  { offsetHours: 72, name: "vexo_faltou_3", body: "Oi, {{nome}}! Sua avaliação ainda está sem data. Fica melhor para você de manhã ou à tarde?" },
+  { offsetHours: 96, name: "vexo_faltou_4", body: "Oi, {{nome}}! Você ainda quer fazer a sua avaliação? Se sim, me responde por aqui que eu cuido do horário." },
+  { offsetHours: 168, name: "vexo_faltou_5", body: "Oi, {{nome}}! Vou parar por aqui para não te incomodar 😊 Quando quiser remarcar a sua avaliação, é só me responder. Vai ser um prazer te receber." },
+];
 
 export const CLOUD_TEMPLATES: readonly TemplateDefinition[] = [
   {
@@ -92,6 +104,12 @@ export const CLOUD_TEMPLATES: readonly TemplateDefinition[] = [
       resumo: "Quer orçamento de cozinha planejada de 3 metros, para entrega em março.",
     },
   },
+  ...NO_SHOW_SEQUENCE.map((step, i) => ({
+    name: step.name,
+    label: `Não compareceu, passo ${i + 1}`,
+    body: step.body,
+    examples: { nome: EXAMPLES.nome },
+  })),
 ];
 
 const LEGACY_TEMPLATES: readonly TemplateDefinition[] = [
@@ -320,7 +338,7 @@ export async function submitWhatsappCloudTemplates(clinicId: string): Promise<{ 
 // Data do conjunto atual de modelos: conta que enviou antes disso recebe os
 // novos pelo worker, uma vez. Mudou CLOUD_TEMPLATES, avance a data (nunca no
 // futuro, senão repete a cada minuto).
-const TEMPLATE_SET_SINCE = new Date("2026-12-23T04:12:14Z");
+const TEMPLATE_SET_SINCE = new Date("2026-12-31T22:06:52Z");
 
 // Worker (a cada minuto): cria os modelos nas contas recém-conectadas (ou
 // reconectadas). Uma tentativa por conexão — erro fica na tela WhatsApp
