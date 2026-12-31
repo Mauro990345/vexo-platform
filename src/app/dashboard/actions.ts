@@ -10,7 +10,6 @@ import {
   isValidReturnPeriodDays,
   type SendReactivationWhatsAppResult,
 } from "@/lib/reactivation";
-import { toggleNoShowCardSent, sendNoShowCardWhatsAppMessage } from "@/lib/no-show-cards";
 import { toggleHotLeadCardSent, type ToggleHotLeadCardSentResult } from "@/lib/hot-lead-cards";
 import { toggleNeverScheduledCardSent } from "@/lib/never-scheduled-cards";
 
@@ -117,38 +116,6 @@ export async function sendReactivationWhatsAppMessageClientAction(
   }
 
   const result = await sendReactivationWhatsAppMessage(appointmentId, thresholdDays);
-  revalidatePath("/dashboard");
-  return result;
-}
-
-// Card "Faltou" (ver no-show-cards.ts) — mesmo padrão exato dos dois
-// acima (toggle/envio direto da Reativação), só trocando qual card.
-export async function toggleNoShowCardSentClientAction(appointmentId: string, step: number) {
-  const session = await requireClientSession();
-  const clinicId = session.user.clinicId as string;
-
-  const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, select: { clinicId: true } });
-  if (!appt || appt.clinicId !== clinicId) {
-    throw new Error("Agendamento não encontrado.");
-  }
-
-  await toggleNoShowCardSent(appointmentId, step);
-  revalidatePath("/dashboard");
-}
-
-export async function sendNoShowCardWhatsAppMessageClientAction(
-  appointmentId: string,
-  step: number
-): Promise<SendReactivationWhatsAppResult> {
-  const session = await requireClientSession();
-  const clinicId = session.user.clinicId as string;
-
-  const appt = await prisma.appointment.findUnique({ where: { id: appointmentId }, select: { clinicId: true } });
-  if (!appt || appt.clinicId !== clinicId) {
-    throw new Error("Agendamento não encontrado.");
-  }
-
-  const result = await sendNoShowCardWhatsAppMessage(appointmentId, step);
   revalidatePath("/dashboard");
   return result;
 }

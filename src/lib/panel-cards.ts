@@ -1,5 +1,4 @@
 import type { ReactivationCard } from "@/lib/reactivation";
-import type { NoShowCard } from "@/lib/no-show-cards";
 import type { HotLeadCard } from "@/lib/hot-lead-cards";
 import { hotLeadCategoryLabel } from "@/lib/hot-lead-cards";
 import type { NeverScheduledCard } from "@/lib/never-scheduled-cards";
@@ -13,11 +12,10 @@ import { sortReactivationCardsForDisplay } from "@/lib/reactivation";
 // com sua própria regra de elegibilidade/janela/trava; este arquivo só
 // junta o resultado já pronto de cada um, sem nenhuma lógica de
 // elegibilidade própria.
-export type PanelCardKind = "HOT_LEAD" | "NO_SHOW" | "REACTIVATION" | "NEVER_SCHEDULED";
+export type PanelCardKind = "HOT_LEAD" | "REACTIVATION" | "NEVER_SCHEDULED";
 
 export type PanelCardActionKey =
   | { kind: "REACTIVATION"; appointmentId: string; thresholdDays: number }
-  | { kind: "NO_SHOW"; appointmentId: string; step: number }
   | { kind: "HOT_LEAD"; conversationId: string; step: number }
   | { kind: "NEVER_SCHEDULED"; conversationId: string; step: number };
 
@@ -97,14 +95,13 @@ export function truncateNameToTwoWords(name: string): string {
 // menos qualificado dos quatro — nunca mostrou sinal de interesse nem
 // chegou a agendar, ao contrário dos outros três), porque cada lista de
 // origem já chega ordenada por urgência internamente (ver
-// buildHotLeadCardCandidates/buildNoShowCardCandidates/
+// buildHotLeadCardCandidates/
 // buildReactivationCardCandidates/buildNeverScheduledCardCandidates). A
 // separação pendente-primeiro/enviado-no-fim continua sendo
 // sortReactivationCardsForDisplay (reactivation.ts) — já genérica sobre
 // `{ sentAt }`, reaproveitada tal como está, sem duplicar.
 export function mergePanelCards(input: {
   hotLeadCards: HotLeadCard[];
-  noShowCards: NoShowCard[];
   reactivationCards: ReactivationCard[];
   neverScheduledCards: NeverScheduledCard[];
 }): PanelCard[] {
@@ -128,26 +125,6 @@ export function mergePanelCards(input: {
     dueDate: c.dueDate,
     sentAt: c.sentAt,
     actionKey: { kind: "HOT_LEAD", conversationId: c.conversationId, step: c.step },
-    disabledReason: !c.sentAt && c.dailyLimitReached ? "Limite diário atingido" : undefined,
-  }));
-
-  const noShow: PanelCard[] = input.noShowCards.map((c) => ({
-    kind: "NO_SHOW",
-    cardKey: `noshow:${c.appointmentId}:${c.step}`,
-    leadId: c.leadId,
-    name: c.name,
-    igUsername: c.igUsername,
-    profilePictureUrl: c.profilePictureUrl,
-    message: c.message,
-    channel: c.channel,
-    whatsappLink: c.whatsappLink,
-    instagramDmLink: c.instagramDmLink,
-    instagramProfileLink: c.instagramProfileLink,
-    reason: c.reason,
-    reasonShort: c.reason,
-    dueDate: c.dueDate,
-    sentAt: c.sentAt,
-    actionKey: { kind: "NO_SHOW", appointmentId: c.appointmentId, step: c.step },
     disabledReason: !c.sentAt && c.dailyLimitReached ? "Limite diário atingido" : undefined,
   }));
 
@@ -191,7 +168,7 @@ export function mergePanelCards(input: {
     disabledReason: undefined,
   }));
 
-  return [...hotLead, ...noShow, ...reactivation, ...neverScheduled];
+  return [...hotLead, ...reactivation, ...neverScheduled];
 }
 
 // Agrupamento da faixa "Para fazer hoje" do Painel (ver ClientPanelView.tsx/
@@ -202,7 +179,7 @@ export function mergePanelCards(input: {
 // quando sua janela já está aberta, ver isWithinReactivationWindow). Sort
 // ESTÁVEL por dueDate ascendente dentro de cada grupo (mais antigo
 // primeiro); cards com o mesmo dueDate mantêm a ordem relativa de origem
-// (mergePanelCards já concatena Quente/Faltou/Reativação/Não agendou nessa
+// (mergePanelCards já concatena Quente/Reativação/Não agendou nessa
 // prioridade fixa — o empate aqui preserva essa prioridade como critério
 // secundário, sem precisar repeti-la).
 //

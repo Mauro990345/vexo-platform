@@ -34,7 +34,6 @@ import {
   sendReactivationWhatsAppMessage,
   type SendReactivationWhatsAppResult,
 } from "@/lib/reactivation";
-import { toggleNoShowCardSent, sendNoShowCardWhatsAppMessage } from "@/lib/no-show-cards";
 import { toggleHotLeadCardSent, type ToggleHotLeadCardSentResult } from "@/lib/hot-lead-cards";
 import { toggleNeverScheduledCardSent } from "@/lib/never-scheduled-cards";
 
@@ -878,25 +877,6 @@ export async function sendReactivationWhatsAppMessageAction(
 ): Promise<SendReactivationWhatsAppResult> {
   await requireInternalSession();
   const result = await sendReactivationWhatsAppMessage(appointmentId, thresholdDays);
-  if (result.clinicId) revalidatePath(`/crm/clinicas/${result.clinicId}`);
-  return result;
-}
-
-// Card "Faltou" (ver PanelCardBadge.tsx/ReactivationRail.tsx e
-// no-show-cards.ts) — mesmo padrão exato dos dois acima, exposto pra
-// sessão INTERNAL_ADMIN/STAFF.
-export async function toggleNoShowCardSentAction(appointmentId: string, step: number) {
-  await requireInternalSession();
-  const result = await toggleNoShowCardSent(appointmentId, step);
-  if (result) revalidatePath(`/crm/clinicas/${result.clinicId}`);
-}
-
-export async function sendNoShowCardWhatsAppMessageAction(
-  appointmentId: string,
-  step: number
-): Promise<SendReactivationWhatsAppResult> {
-  await requireInternalSession();
-  const result = await sendNoShowCardWhatsAppMessage(appointmentId, step);
   if (result.clinicId) revalidatePath(`/crm/clinicas/${result.clinicId}`);
   return result;
 }

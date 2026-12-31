@@ -7,8 +7,6 @@ import {
   setAppointmentReturnPeriodAction,
   toggleReactivationCardSentAction,
   sendReactivationWhatsAppMessageAction,
-  toggleNoShowCardSentAction,
-  sendNoShowCardWhatsAppMessageAction,
   toggleHotLeadCardSentAction,
   toggleNeverScheduledCardSentAction,
 } from "@/app/crm/clinicas/actions";
@@ -48,8 +46,6 @@ export default async function ClientPanelPreviewPage({
       returnPeriodAction={setAppointmentReturnPeriodAction}
       reactivationSentAction={toggleReactivationCardSentAction}
       reactivationSendWhatsappAction={sendReactivationWhatsAppMessageAction}
-      noShowCardSentAction={toggleNoShowCardSentAction}
-      noShowCardSendWhatsappAction={sendNoShowCardWhatsAppMessageAction}
       hotLeadCardSentAction={toggleHotLeadCardSentAction}
       neverScheduledCardSentAction={toggleNeverScheduledCardSentAction}
       bonusHref={`/crm/painel-cliente/${clinic.id}/bonus`}

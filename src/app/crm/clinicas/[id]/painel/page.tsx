@@ -8,8 +8,6 @@ import {
   setAppointmentReturnPeriodAction,
   toggleReactivationCardSentAction,
   sendReactivationWhatsAppMessageAction,
-  toggleNoShowCardSentAction,
-  sendNoShowCardWhatsAppMessageAction,
   toggleHotLeadCardSentAction,
   toggleNeverScheduledCardSentAction,
 } from "@/app/crm/clinicas/actions";
@@ -72,8 +70,6 @@ export default async function ClinicPainelPage({
       returnPeriodAction={setAppointmentReturnPeriodAction}
       reactivationSentAction={toggleReactivationCardSentAction}
       reactivationSendWhatsappAction={sendReactivationWhatsAppMessageAction}
-      noShowCardSentAction={toggleNoShowCardSentAction}
-      noShowCardSendWhatsappAction={sendNoShowCardWhatsAppMessageAction}
       hotLeadCardSentAction={toggleHotLeadCardSentAction}
       neverScheduledCardSentAction={toggleNeverScheduledCardSentAction}
       standalone={false}
