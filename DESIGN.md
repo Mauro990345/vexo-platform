@@ -2223,3 +2223,8 @@ fixo gravado pelo dono/vendedor (mesmo áudio pra todo lead da conta). Tela pra 
 
 Sem campo "Horas antes": as linhas mostram "1º lembrete · 12h antes" e "2º lembrete · 3h antes" e
 abrem só o "Texto do lembrete" (usado no Instagram; o WhatsApp oficial usa os modelos da Meta).
+
+## Follow-up — "Não compareceu" com 5 passos fixos
+
+Lista só de leitura (um bloco por passo: "Passo N · prazo" em `text-card` e o texto em `text-xs`),
+sem editar, adicionar ou remover: cada passo é um modelo aprovado pela Meta.

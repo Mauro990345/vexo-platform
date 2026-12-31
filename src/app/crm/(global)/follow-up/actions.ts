@@ -195,33 +195,6 @@ export async function updateFollowUpSettings(formData: FormData) {
   revalidatePath("/crm", "layout");
 }
 
-// Caixinha destacada da aba "Não compareceu", visualmente equivalente à
-// "Considerar que o lead parou de responder depois de X horas" da aba
-// "Parou de responder" — mas em vez de alimentar um FollowUpSettings
-// global, edita direto o offsetHours do PRIMEIRO passo (order 0) da
-// sequência NO_SHOW, que já existia dentro da lista de passos (só ficava
-// escondido lá). Mínimo de 1 hora: é a janela que a secretária tem pra
-// desfazer a marcação de "não compareceu" caso tenha clicado errado, ou o
-// lead avise depois que só vai atrasar — sem isso, um valor 0 disparia a
-// primeira mensagem de reengajamento assim que ela clicasse, mesmo que
-// desfizesse a marcação em seguida.
-export async function updateNoShowFirstStepDelay(formData: FormData) {
-  await requireInternalSession();
-
-  const offsetHours = readOffsetHours(formData, 1);
-
-  const firstStep = await prisma.followUpStep.findFirst({
-    where: { trigger: "NO_SHOW" },
-    orderBy: { order: "asc" },
-  });
-  if (!firstStep) {
-    throw new Error('Cadastre o Passo 1 da sequência de "não compareceu" antes de configurar esse prazo.');
-  }
-
-  await prisma.followUpStep.update({ where: { id: firstStep.id }, data: { offsetHours } });
-  revalidatePath("/crm", "layout");
-}
-
 // Textos dos passos do card "Faltou" (D3/D10/D30, ver NoShowCardSettings/
 // no-show-cards.ts) + "Não agendou" (D2/D4/D10/D30/D60, ver
 // never-scheduled-cards.ts) + Reativação (5 textos em rodízio,

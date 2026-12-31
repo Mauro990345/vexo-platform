@@ -35,7 +35,7 @@ describe("submitWhatsappCloudTemplates", () => {
     const result = await submitWhatsappCloudTemplates("clinic-1");
 
     const posts = graphRequestMock.mock.calls.filter(([, init]) => init?.method === "POST");
-    expect(posts.map(([, init]) => init.body.name)).toEqual(["vexo_confirmacao_botoes_v2", "vexo_lembrete_12h_v2", "vexo_lembrete_3h_v2"]);
+    expect(posts.map(([, init]) => init.body.name)).toEqual(["vexo_confirmacao_botoes_v2", "vexo_lembrete_12h_v2", "vexo_lembrete_3h_v2", "vexo_faltou_1", "vexo_faltou_2", "vexo_faltou_3", "vexo_faltou_4", "vexo_faltou_5"]);
     expect(result.errors).toEqual([]);
     expect(updateMock).toHaveBeenCalledWith({
       where: { id: "acc-1" },
@@ -52,7 +52,7 @@ describe("submitWhatsappCloudTemplates", () => {
 
     const result = await submitWhatsappCloudTemplates("clinic-1");
 
-    expect(result.created).toHaveLength(3);
+    expect(result.created).toHaveLength(8);
     expect(updateMock).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ templatesError: expect.stringContaining("sem permissão") }) })
     );

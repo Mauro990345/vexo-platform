@@ -5,6 +5,8 @@ import { toChatHistory } from "@/lib/chat-history";
 import { nextValidSendTime } from "@/lib/follow-up-window";
 import { getLLMProvider } from "@/lib/llm/provider";
 import { renderMessageTemplate } from "@/lib/message-template";
+import { normalizeBrazilianWhatsappNumber } from "@/lib/whatsapp";
+import { NO_SHOW_SEQUENCE, encodeCloudTemplateMessage, renderCloudTemplate } from "@/lib/whatsapp-cloud-templates";
 
 // Duas sequências de follow-up independentes (ver FollowUpTrigger no schema):
 //
@@ -34,6 +36,9 @@ import { renderMessageTemplate } from "@/lib/message-template";
 // compareceu").
 
 const DEFAULT_SILENCE_HOURS = 24;
+// Faltas marcadas antes desta data não entram na sequência por modelo: não
+// disparar mensagem pra paciente por uma marcação antiga.
+const NO_SHOW_SEQUENCE_SINCE = new Date("2026-12-31T22:06:52Z");
 const DEFAULT_WINDOW_DAYS = [1, 2, 3, 4, 5];
 const DEFAULT_WINDOW_START_MINUTE = 8 * 60;
 const DEFAULT_WINDOW_END_MINUTE = 18 * 60;
@@ -338,13 +343,103 @@ export function renderFollowUpMessage(text: string, lead: { name: string | null;
   return renderMessageTemplate(text, { primeiro_nome: leadFirstName(lead) || null });
 }
 
+type NoShowLog = {
+  id: string;
+  conversationId: string;
+  triggeredAt: Date;
+  lastStepIndex: number | null;
+  lastStepSentAt: Date | null;
+  conversation: {
+    lastLeadMessageAt: Date | null;
+    previousStatus: ConversationStatus | null;
+    clinic: { whatsappCloudAccount: { id: string } | null };
+    lead: { name: string | null; igUsername: string | null; phone: string | null };
+    appointments: { id: string }[];
+  };
+};
+
+// Resposta pelo WhatsApp oficial: o webhook só grava em WhatsappCloudMessage
+// (não mexe na Conversation). DDD + 8 últimos dígitos, porque a Meta às vezes
+// manda o número sem o nono dígito.
+async function repliedOnCloudWhatsapp(accountId: string, phone: string, since: Date): Promise<boolean> {
+  const digits = normalizeBrazilianWhatsappNumber(phone);
+  const reply = await prisma.whatsappCloudMessage.findFirst({
+    where: {
+      accountId,
+      direction: "INBOUND",
+      createdAt: { gt: since },
+      contactNumber: { startsWith: digits.slice(0, 4), endsWith: digits.slice(-8) },
+    },
+    select: { id: true },
+  });
+  return Boolean(reply);
+}
+
+// Passo da sequência "Não compareceu": sempre modelo do WhatsApp oficial.
+async function dispatchNoShowStep(
+  log: NoShowLog,
+  now: Date,
+  settings: { windowDays: number[]; windowStartMinute: number; windowEndMinute: number }
+): Promise<boolean> {
+  if (log.triggeredAt < NO_SHOW_SEQUENCE_SINCE) return false;
+  const nextIndex = (log.lastStepIndex ?? -1) + 1;
+  const step = NO_SHOW_SEQUENCE[nextIndex];
+  if (!step) return false;
+
+  const { conversation, conversationId } = log;
+  const account = conversation.clinic.whatsappCloudAccount;
+  const phone = conversation.lead.phone;
+
+  // Parada conferida a cada ciclo (não só no vencimento do passo).
+  const rescheduled = conversation.appointments.length > 0;
+  const replied =
+    Boolean(conversation.lastLeadMessageAt && conversation.lastLeadMessageAt > log.triggeredAt) ||
+    Boolean(account && phone && (await repliedOnCloudWhatsapp(account.id, phone, log.triggeredAt)));
+  if (rescheduled || replied) {
+    // Volta pra coluna anterior, não IN_CONVERSATION: senão o "Parou de
+    // responder" cobraria pelo Instagram quem respondeu pelo WhatsApp.
+    await cancelPendingFollowUp(conversationId, now, rescheduled ? "SCHEDULED" : (conversation.previousStatus ?? "SCHEDULED"));
+    return false;
+  }
+
+  if (now < addHours(log.lastStepSentAt ?? log.triggeredAt, step.offsetHours)) return false;
+  // Fora da janela de envio o passo ESPERA (não é descartado, como no "Parou de responder").
+  if (nextValidSendTime(now, settings.windowDays, settings.windowStartMinute, settings.windowEndMinute).getTime() !== now.getTime()) {
+    return false;
+  }
+
+  const progress = prisma.followUpLog.update({ where: { id: log.id }, data: { lastStepIndex: nextIndex, lastStepSentAt: now } });
+  if (!account || !phone) {
+    console.log(`[vexo:followup] passo sem envio (sem WhatsApp oficial ou telefone): followUpLogId=${log.id} stepIndex=${nextIndex}`);
+    await progress;
+    return false;
+  }
+
+  const template = { name: step.name, params: { nome: leadFirstName(conversation.lead) || "tudo bem" } };
+  await prisma.$transaction([
+    prisma.message.create({
+      data: {
+        conversationId,
+        direction: "OUTBOUND",
+        sender: "AI",
+        content: renderCloudTemplate(template),
+        status: "PENDING",
+        scheduledFor: now,
+        channel: "WHATSAPP",
+        whatsappTemplate: encodeCloudTemplateMessage(template),
+      },
+    }),
+    progress,
+  ]);
+  return true;
+}
+
 // Exportada só pra teste (mesmo padrão já usado por buildAvailabilityCheck/
 // isSlotFreeIgnoringOwnAppointment em conversation-pipeline.ts) — chamada
 // de verdade continua sendo via processFollowUps, mais abaixo.
 export async function dispatchFollowUpSteps(): Promise<number> {
-  const [silenceSteps, noShowSteps, settings] = await Promise.all([
+  const [silenceSteps, settings] = await Promise.all([
     prisma.followUpStep.findMany({ where: { trigger: "SILENCE" }, orderBy: { order: "asc" } }),
-    prisma.followUpStep.findMany({ where: { trigger: "NO_SHOW" }, orderBy: { order: "asc" } }),
     getSettings(),
   ]);
 
@@ -354,6 +449,8 @@ export async function dispatchFollowUpSteps(): Promise<number> {
       conversation: {
         select: {
           lastLeadMessageAt: true,
+          previousStatus: true,
+          clinic: { select: { whatsappCloudAccount: { select: { id: true } } } },
           lead: { select: { name: true, igUsername: true, phone: true } },
           appointments: {
             where: { status: { in: ["SCHEDULED", "CONFIRMED"] } },
@@ -369,10 +466,14 @@ export async function dispatchFollowUpSteps(): Promise<number> {
   const now = new Date();
 
   for (const log of openLogs) {
-    // Sem passo configurado pra esse trigger: não envia nada — sem mensagem
-    // padrão/fallback. Só sai o que a clínica configurou explicitamente em
-    // /crm/follow-up.
-    const steps = log.trigger === "NO_SHOW" ? noShowSteps : silenceSteps;
+    if (log.trigger === "NO_SHOW") {
+      if (await dispatchNoShowStep(log, now, settings)) dispatched++;
+      continue;
+    }
+
+    // Sem passo configurado: não envia nada — sem mensagem padrão/fallback.
+    // Só sai o que a clínica configurou explicitamente em /crm/follow-up.
+    const steps = silenceSteps;
 
     const nextIndex = (log.lastStepIndex ?? -1) + 1;
     const nextStep = steps[nextIndex];
@@ -428,58 +529,29 @@ export async function dispatchFollowUpSteps(): Promise<number> {
 
     const messagesToCreate = [];
 
-    // Passo WHATSAPP: canal extra de reengajamento (hoje só usado no fim da
-    // sequência NO_SHOW, ver channel em FollowUpStep) — complementar às
-    // mensagens por Instagram, nunca substituindo elas. Só existe se o lead
-    // tiver telefone (capturado no agendamento, ver saveLeadPhone em
-    // conversation-pipeline.ts); sem telefone, pula esse passo específico
-    // (avança lastStepIndex normalmente) em vez de ficar reoferecendo pra
-    // sempre — texto só, sem anexo (Evolution API só manda texto, ver
-    // sendWhatsappMessage em src/lib/whatsapp.ts). O envio de fato acontece
-    // em dispatchDueMessages (src/lib/dispatch.ts), que confere de novo se a
-    // clínica tem WhatsApp conectado antes de mandar.
-    if (nextStep.channel === "WHATSAPP") {
-      if (stepContent && log.conversation.lead.phone) {
-        messagesToCreate.push({
-          conversationId: log.conversationId,
-          direction: "OUTBOUND" as const,
-          sender: "AI" as const,
-          content: stepContent,
-          status: "PENDING" as const,
-          scheduledFor: now,
-          channel: "WHATSAPP" as const,
-        });
-      } else if (stepContent && !log.conversation.lead.phone) {
-        console.log(
-          `[vexo:followup] passo descartado (canal WHATSAPP sem telefone do lead): followUpLogId=${log.id} ` +
-            `stepIndex=${nextIndex} now=${now.toISOString()}`
-        );
-      }
-    } else {
-      if (stepContent) {
-        messagesToCreate.push({
-          conversationId: log.conversationId,
-          direction: "OUTBOUND" as const,
-          sender: "AI" as const,
-          content: stepContent,
-          status: "PENDING" as const,
-          scheduledFor: now,
-        });
-      }
-      if (nextStep.attachmentUrl) {
-        messagesToCreate.push({
-          conversationId: log.conversationId,
-          direction: "OUTBOUND" as const,
-          sender: "AI" as const,
-          content: stepContent ? "[anexo]" : "",
-          mediaUrl: nextStep.attachmentUrl,
-          status: "PENDING" as const,
-          // Se já existe uma mensagem de texto no mesmo passo, o anexo chega
-          // logo em seguida, como duas mensagens separadas (limite da API do
-          // Instagram: não dá pra combinar texto + anexo numa única mensagem).
-          scheduledFor: stepContent ? new Date(now.getTime() + 5_000) : now,
-        });
-      }
+    if (stepContent) {
+      messagesToCreate.push({
+        conversationId: log.conversationId,
+        direction: "OUTBOUND" as const,
+        sender: "AI" as const,
+        content: stepContent,
+        status: "PENDING" as const,
+        scheduledFor: now,
+      });
+    }
+    if (nextStep.attachmentUrl) {
+      messagesToCreate.push({
+        conversationId: log.conversationId,
+        direction: "OUTBOUND" as const,
+        sender: "AI" as const,
+        content: stepContent ? "[anexo]" : "",
+        mediaUrl: nextStep.attachmentUrl,
+        status: "PENDING" as const,
+        // Se já existe uma mensagem de texto no mesmo passo, o anexo chega
+        // logo em seguida, como duas mensagens separadas (limite da API do
+        // Instagram: não dá pra combinar texto + anexo numa única mensagem).
+        scheduledFor: stepContent ? new Date(now.getTime() + 5_000) : now,
+      });
     }
 
     await prisma.$transaction([

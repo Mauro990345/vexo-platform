@@ -10,6 +10,7 @@ const followUpLogUpdateMock = vi.fn();
 const conversationFindManyMock = vi.fn();
 const conversationUpdateMock = vi.fn();
 const classifyConversationMock = vi.fn();
+const cloudMessageFindFirstMock = vi.fn();
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     followUpStep: { findMany: (...args: unknown[]) => followUpStepFindManyMock(...args) },
@@ -19,12 +20,14 @@ vi.mock("@/lib/prisma", () => ({
       findFirst: (...args: unknown[]) => followUpLogFindFirstMock(...args),
       create: (...args: unknown[]) => followUpLogCreateMock(...args),
       update: (...args: unknown[]) => followUpLogUpdateMock(...args),
+      updateMany: vi.fn(),
     },
     conversation: {
       findMany: (...args: unknown[]) => conversationFindManyMock(...args),
       update: (...args: unknown[]) => conversationUpdateMock(...args),
     },
-    message: { create: (...args: unknown[]) => messageCreateMock(...args) },
+    message: { create: (...args: unknown[]) => messageCreateMock(...args), deleteMany: vi.fn() },
+    whatsappCloudMessage: { findFirst: (...args: unknown[]) => cloudMessageFindFirstMock(...args) },
     $transaction: (ops: unknown[]) => Promise.all(ops),
   },
 }));
@@ -226,6 +229,66 @@ describe("dispatchFollowUpSteps", () => {
       where: { id: "log-1" },
       data: { lastStepIndex: 0, lastStepSentAt: now },
     });
+  });
+});
+
+describe("dispatchFollowUpSteps — Não compareceu (WhatsApp oficial)", () => {
+  // Terça, 10h em Brasília.
+  const now = new Date("2027-01-05T13:00:00.000Z");
+  const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    followUpSettingsFindUniqueMock.mockResolvedValue(null);
+    followUpStepFindManyMock.mockResolvedValue([]);
+    cloudMessageFindFirstMock.mockResolvedValue(null);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function mockLog(triggeredAt: Date) {
+    followUpLogFindManyMock.mockResolvedValue([
+      {
+        id: "log-1",
+        trigger: "NO_SHOW",
+        lastStepIndex: null,
+        lastStepSentAt: null,
+        triggeredAt,
+        conversationId: "conv-1",
+        conversation: {
+          lastLeadMessageAt: null,
+          previousStatus: "SCHEDULED",
+          clinic: { whatsappCloudAccount: { id: "cloud-1" } },
+          lead: { name: "Ana Lima", igUsername: null, phone: "21998223038" },
+          appointments: [],
+        },
+      },
+    ]);
+  }
+
+  it("3h após o clique: enfileira o modelo do passo 1", async () => {
+    mockLog(hoursAgo(3));
+    expect(await dispatchFollowUpSteps()).toBe(1);
+    const data = messageCreateMock.mock.calls[0]![0].data;
+    expect(data).toMatchObject({ channel: "WHATSAPP", content: "Oi, Ana! Sentimos sua falta na avaliação. Está tudo bem por aí?" });
+    expect(JSON.parse(data.whatsappTemplate)).toEqual({ name: "vexo_faltou_1", params: { nome: "Ana" } });
+  });
+
+  it("antes das 3h, ou falta marcada antes da sequência nova: nada", async () => {
+    mockLog(hoursAgo(2));
+    await dispatchFollowUpSteps();
+    mockLog(new Date("2026-01-01T00:00:00.000Z"));
+    await dispatchFollowUpSteps();
+    expect(messageCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("respondeu pelo WhatsApp: para, mesmo antes do passo vencer", async () => {
+    mockLog(hoursAgo(1));
+    cloudMessageFindFirstMock.mockResolvedValue({ id: "in-1" });
+    await dispatchFollowUpSteps();
+    expect(messageCreateMock).not.toHaveBeenCalled();
+    expect(conversationUpdateMock).toHaveBeenCalledWith({ where: { id: "conv-1" }, data: { status: "SCHEDULED" } });
   });
 });
 
