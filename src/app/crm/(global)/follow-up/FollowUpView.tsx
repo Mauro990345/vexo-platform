@@ -13,8 +13,7 @@ import {
   updateFollowUpSettings,
   updatePanelCardSettings,
 } from "./actions";
-import { noShowGroupHelp, neverScheduledGroupHelp, hotLeadGroupHelp, REACTIVATION_GROUP_HELP } from "@/lib/panel-card-group-help";
-import { noShowStepLabel } from "@/lib/no-show-cards";
+import { neverScheduledGroupHelp, hotLeadGroupHelp, REACTIVATION_GROUP_HELP } from "@/lib/panel-card-group-help";
 import { NO_SHOW_SEQUENCE } from "@/lib/whatsapp-cloud-templates";
 
 function preview(text: string, max = 70): string {
@@ -230,11 +229,10 @@ function StepList({
 // isStore: na Loja só aparece o que serve pra venda (quem parou de responder). Os grupos de clínica
 // do "Cards do Painel" ficam só ocultos (class hidden) — continuam no mesmo <form>, então salvar não apaga os textos deles.
 export async function FollowUpView({ isStore = false }: { isStore?: boolean } = {}) {
-  const [silenceSteps, settings, noShowCardSettings, neverScheduledCardSettings, reactivationMessagesConfig, hotLeadMessagesConfig] =
+  const [silenceSteps, settings, neverScheduledCardSettings, reactivationMessagesConfig, hotLeadMessagesConfig] =
     await Promise.all([
       prisma.followUpStep.findMany({ where: { trigger: "SILENCE" }, orderBy: { order: "asc" } }),
       prisma.followUpSettings.findUnique({ where: { id: "singleton" } }),
-      prisma.noShowCardSettings.findUnique({ where: { id: "singleton" } }),
       prisma.neverScheduledCardSettings.findUnique({ where: { id: "singleton" } }),
       // Reativação/Quente (pedido explícito — "unificar os textos... numa
       // única tela GLOBAL"): antes eram configurados por clínica em
@@ -363,102 +361,11 @@ export async function FollowUpView({ isStore = false }: { isStore?: boolean } = 
                 <p className="text-xs text-vexo-muted">
                   {isStore
                     ? "Cards manuais do Painel (copiar + abrir o Instagram) — sem envio automático. Vale pra todas as contas."
-                    : 'Cards manuais do Painel (copiar + abrir o Instagram, ou WhatsApp direto no "Faltou") — sem envio automático. Vale pra todas as clínicas.'}
+                    : 'Cards manuais do Painel (copiar + abrir o Instagram) — sem envio automático. Vale pra todas as clínicas.'}
                 </p>
 
-                {/* 4 grupos recolhíveis (pedido explícito) — details com o
-                    mesmo `name` (só um aberto por vez, mesmo padrão de
-                    StepList acima/ReactivationConfigForms.tsx), mas UM SÓ
-                    <form> por fora envolvendo os 4, com UM botão "Salvar
-                    textos" no final (pedido explícito: "um único botão") —
-                    diferente do accordion de Automações (cada bloco tinha
-                    seu próprio form/botão), aqui a submissão é uma coisa
-                    só. updatePanelCardSettings (actions.ts) grava as
-                    QUATRO tabelas de configuração numa transação.
-
-                    Faltou/Não agendou: ver comentário de antes desta
-                    rodada (D3/D10/D30/D60 fixos, não configuráveis, só o
-                    texto). Reativação (5 textos em rodízio) e Quente (9
-                    textos, 3 por passo) ERAM por clínica em Automações —
-                    pedido explícito desta rodada: "unificar os textos...
-                    numa única tela GLOBAL" — saíram de lá, entraram aqui,
-                    mesmo texto/rodízio pra todas as clínicas agora. */}
+                {/* Grupos recolhíveis: um <form> só, com um botão "Salvar textos" pra todos. */}
                 <form action={updatePanelCardSettings} className="mt-3 space-y-2">
-                  <details name="panel-card-groups" className={`group rounded-block bg-vexo-surface ${isStore ? "hidden" : ""}`}>
-                    {/* Texto de apoio sempre visível (pedido explícito —
-                        "logo abaixo do título... também com o grupo
-                        fechado") tem que ficar DENTRO de <summary>: é a
-                        única parte de um <details> que nunca colapsa.
-                        Dias vêm de NO_SHOW_CARD_STEPS (panel-card-group-help.ts),
-                        acompanham a constante sozinhos se a cadência mudar. */}
-                    <summary className="flex cursor-pointer list-none flex-col gap-1 px-3 py-2.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="shrink-0 text-card text-vexo-muted">Faltou</span>
-                          <span className="truncate text-xs">{preview(noShowCardSettings?.day3Content ?? "(texto padrão)")}</span>
-                        </div>
-                        <span className="shrink-0 text-card text-vexo-muted transition group-open:rotate-180">▾</span>
-                      </div>
-                      <p className="text-card text-vexo-muted">{noShowGroupHelp()}</p>
-                    </summary>
-                    <div className="space-y-2.5 border-t border-vexo-border px-3 pb-3 pt-2.5">
-                      <TemplateMessageField
-                        name="day3Content"
-                        label={noShowStepLabel(1)}
-                        required={false}
-                        rows={2}
-                        variables={[
-                          { token: "{{primeiro_nome}}", label: "+ Nome do lead" },
-                          { token: "{{data_horario}}", label: "+ Data e horário perdidos" },
-                        ]}
-                        defaultValue={noShowCardSettings?.day3Content ?? ""}
-                        placeholder="Vazio usa o texto padrão."
-                      />
-                      {/* Campo gravado como "day10Content" no banco
-                          (nome da coluna NÃO muda — sem migration), mas
-                          hoje representa o passo 2 = D7 (era D10; ver
-                          comentário grande no topo de no-show-cards.ts).
-                          O rótulo vem de noShowStepLabel, sempre a
-                          partir de NO_SHOW_CARD_STEPS. */}
-                      <TemplateMessageField
-                        name="day10Content"
-                        label={noShowStepLabel(2)}
-                        required={false}
-                        rows={2}
-                        variables={[
-                          { token: "{{primeiro_nome}}", label: "+ Nome do lead" },
-                          { token: "{{data_horario}}", label: "+ Data e horário perdidos" },
-                        ]}
-                        defaultValue={noShowCardSettings?.day10Content ?? ""}
-                        placeholder="Vazio usa o texto padrão."
-                      />
-                      {/* 3º passo do Faltou (gravado como
-                          "noShowDay30Content"/"day30Content" no banco —
-                          nome NÃO muda, sem migration — hoje representa
-                          D15, era D30). SEMPRE Instagram, manual, sem
-                          botão de WhatsApp (pedido explícito desta
-                          rodada, substitui a decisão da rodada anterior
-                          — ver canal em no-show-cards.ts). Nome do campo
-                          prefixado ("noShowDay30Content", não
-                          "day30Content") pra não colidir com o campo de
-                          mesmo nome "day30Content" do grupo "Não
-                          agendou" abaixo — os dois ficam no MESMO <form>
-                          (pedido explícito, "um único botão"). */}
-                      <TemplateMessageField
-                        name="noShowDay30Content"
-                        label={`${noShowStepLabel(3)} · só Instagram`}
-                        required={false}
-                        rows={2}
-                        variables={[
-                          { token: "{{primeiro_nome}}", label: "+ Nome do lead" },
-                          { token: "{{data_horario}}", label: "+ Data e horário perdidos" },
-                        ]}
-                        defaultValue={noShowCardSettings?.day30Content ?? ""}
-                        placeholder="Vazio usa o texto padrão."
-                      />
-                    </div>
-                  </details>
-
                   <details name="panel-card-groups" className="group rounded-block bg-vexo-surface">
                     <summary className="flex cursor-pointer list-none flex-col gap-1 px-3 py-2.5">
                       <div className="flex items-center justify-between gap-3">
@@ -471,12 +378,6 @@ export async function FollowUpView({ isStore = false }: { isStore?: boolean } = 
                       <p className="text-card text-vexo-muted">{neverScheduledGroupHelp(isStore)}</p>
                     </summary>
                     <div className="space-y-2.5 border-t border-vexo-border px-3 pb-3 pt-2.5">
-                      {/* D2/D4 (rodada atual), antes dos D10/D30/D60 já
-                          existentes (ordem cronológica na tela;
-                          internamente são step=4/5, ver
-                          never-scheduled-cards.ts) — sem colisão de nome
-                          de campo com o grupo "Faltou" (que não tem
-                          day2Content/day4Content). */}
                       <TemplateMessageField
                         name="day2Content"
                         label="2º dia (D2)"
@@ -495,9 +396,6 @@ export async function FollowUpView({ isStore = false }: { isStore?: boolean } = 
                         defaultValue={neverScheduledCardSettings?.day4Content ?? ""}
                         placeholder="Vazio usa o texto padrão."
                       />
-                      {/* D10 (rodada anterior), internamente step=3 —
-                          "neverScheduledDay10Content" pra não colidir com
-                          "day10Content" do grupo "Faltou" (mesmo <form>). */}
                       <TemplateMessageField
                         name="neverScheduledDay10Content"
                         label="10º dia (D10)"
@@ -549,7 +447,7 @@ export async function FollowUpView({ isStore = false }: { isStore?: boolean } = 
                           fixo por texto (a secretária escolhe o prazo por
                           agendamento, ver ReturnPeriodChipsForm em
                           automacoes/page.tsx), então não mostra "Dº dia"
-                          como Faltou/Não agendou acima — só esta linha
+                          como Não agendou acima — só esta linha
                           curta explicando o rodízio. */}
                       <p className="text-card text-vexo-muted">
                         Sem dia fixo — o prazo é escolhido pela secretária por agendamento, e os 5

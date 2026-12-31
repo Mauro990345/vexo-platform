@@ -7,7 +7,6 @@ import { PanelOverview } from "@/components/PanelOverview";
 import { PanelAppointmentsColumn, type PanelAppointmentItem } from "@/components/PanelAppointmentsColumn";
 import { getReactivationCards, getReactivationReturnStats, RETURN_PERIOD_OPTIONS, type SendReactivationWhatsAppResult } from "@/lib/reactivation";
 import { isAppointmentVisibleInList, type SetAppointmentReturnPeriodResult } from "@/lib/appointments";
-import { getNoShowCards } from "@/lib/no-show-cards";
 import { getHotLeadCards } from "@/lib/hot-lead-cards";
 import { getNeverScheduledCards } from "@/lib/never-scheduled-cards";
 import { mergePanelCards } from "@/lib/panel-cards";
@@ -84,8 +83,6 @@ export async function ClientPanelView({
   returnPeriodAction,
   reactivationSentAction,
   reactivationSendWhatsappAction,
-  noShowCardSentAction,
-  noShowCardSendWhatsappAction,
   hotLeadCardSentAction,
   neverScheduledCardSentAction,
   standalone = true,
@@ -110,12 +107,10 @@ export async function ClientPanelView({
   // WhatsApp) — mesmo motivo de reactivationSentAction acima, injetável
   // por contexto (CLIENT em /dashboard, INTERNAL_ADMIN/STAFF no CRM).
   reactivationSendWhatsappAction?: (appointmentId: string, thresholdDays: number) => Promise<SendReactivationWhatsAppResult>;
-  // Card "Faltou" e card "Quente" (ver ReactivationRail/PanelCardBadge) —
+  // Card "Quente" (ver ReactivationRail/PanelCardBadge) —
   // mesmo motivo de injeção por contexto dos três acima. Undefined (não
   // passado por /dashboard) deixa ReactivationRail cair nos próprios
   // defaults (as *ClientAction de dashboard/actions.ts).
-  noShowCardSentAction?: (appointmentId: string, step: number) => Promise<unknown>;
-  noShowCardSendWhatsappAction?: (appointmentId: string, step: number) => Promise<SendReactivationWhatsAppResult>;
   hotLeadCardSentAction?: (conversationId: string, step: number) => Promise<ToggleHotLeadCardSentResult>;
   // Card "Não agendou" (ver ReactivationRail/PanelCardBadge/
   // never-scheduled-cards.ts) — mesmo motivo de injeção por contexto dos
@@ -153,7 +148,7 @@ export async function ClientPanelView({
   const parsedRef = week ? new Date(week) : now;
   const weekStart = startOfWeek(Number.isNaN(parsedRef.getTime()) ? now : parsedRef);
 
-  const [clinic, periods, returnPeriods, appointments, dailyApproached, needsHumanConversations, reactivationCards, noShowCards, hotLeadCards, neverScheduledCards, sentReactivationSlots] = await Promise.all([
+  const [clinic, periods, returnPeriods, appointments, dailyApproached, needsHumanConversations, reactivationCards, hotLeadCards, neverScheduledCards, sentReactivationSlots] = await Promise.all([
     prisma.clinic.findUniqueOrThrow({
       where: { id: clinicId },
       select: {
@@ -218,7 +213,6 @@ export async function ClientPanelView({
       take: 50,
     }),
     getReactivationCards(clinicId, now),
-    getNoShowCards(clinicId, now),
     getHotLeadCards(clinicId, now),
     getNeverScheduledCards(clinicId, now),
     // Agendamentos com o prazo de retorno TRAVADO (ver RetornoButton.tsx/
@@ -231,7 +225,7 @@ export async function ClientPanelView({
   ]);
 
   const isStore = clinic.accountType === "STORE";
-  const allPanelCards = mergePanelCards({ hotLeadCards, noShowCards, reactivationCards, neverScheduledCards });
+  const allPanelCards = mergePanelCards({ hotLeadCards, reactivationCards, neverScheduledCards });
   // Loja: só "Parou de responder" (= cards "Não agendou"); os demais follow-ups seguem rodando, só não aparecem.
   const panelCards = isStore ? allPanelCards.filter((c) => c.kind === "NEVER_SCHEDULED") : allPanelCards;
 
@@ -347,8 +341,6 @@ export async function ClientPanelView({
           cards={panelCards}
           action={reactivationSentAction}
           sendWhatsappAction={reactivationSendWhatsappAction}
-          noShowToggleAction={noShowCardSentAction}
-          noShowSendWhatsappAction={noShowCardSendWhatsappAction}
           hotLeadToggleAction={hotLeadCardSentAction}
           neverScheduledToggleAction={neverScheduledCardSentAction}
           readOnly={readOnly}

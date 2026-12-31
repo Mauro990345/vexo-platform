@@ -78,7 +78,7 @@ export function ReturnPeriodChipsForm({
   );
 }
 
-// "Limite diário de envios por WhatsApp (Reativação + Faltou)" — item 1 do
+// "Limite diário de envios por WhatsApp (Reativação)" — item 1 do
 // pedido, número único por clínica (ver ReactivationConfig.
 // dailyWhatsappLimit/countTodaysWhatsappSends, reactivation.ts).
 export function DailyWhatsappLimitForm({ action, dailyLimit }: { action: (formData: FormData) => Promise<void>; dailyLimit: number }) {
@@ -88,7 +88,7 @@ export function DailyWhatsappLimitForm({ action, dailyLimit }: { action: (formDa
     <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-2">
       <div>
         <label className="mb-1 block text-xs text-vexo-muted" htmlFor="dailyWhatsappLimit">
-          Limite diário de envios por WhatsApp (Reativação + Faltou)
+          Limite diário de envios por WhatsApp (Reativação)
         </label>
         <input
           id="dailyWhatsappLimit"

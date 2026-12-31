@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mergePanelCards, groupPanelCardsForDisplay, reactivationCardReason, reactivationCardReasonShort, truncateNameToTwoWords, type PanelCard } from "./panel-cards";
 import type { ReactivationCard } from "./reactivation";
-import type { NoShowCard } from "./no-show-cards";
 import type { HotLeadCard } from "./hot-lead-cards";
 import type { NeverScheduledCard } from "./never-scheduled-cards";
 
@@ -19,28 +18,6 @@ function hotLeadCard(overrides: Partial<HotLeadCard> = {}): HotLeadCard {
     instagramDmLink: "https://ig.me/m/ana.ig",
     instagramProfileLink: "https://www.instagram.com/ana.ig/",
     reason: "Perguntou sobre horário · há 6 dias · passo 1 de 3",
-    dueDate: new Date(),
-    sentAt: null,
-    dailyLimitReached: false,
-    ...overrides,
-  };
-}
-
-function noShowCard(overrides: Partial<NoShowCard> = {}): NoShowCard {
-  return {
-    appointmentId: "appt-1",
-    step: 1,
-    leadId: "lead-2",
-    name: "Beatriz",
-    igUsername: null,
-    profilePictureUrl: null,
-    message: "Oi, Beatriz!",
-    channel: "WHATSAPP",
-    whatsappLink: null,
-    instagramDmLink: null,
-    instagramProfileLink: null,
-    reason: "Faltou há 3 dias · mensagem 1 de 2",
-    noShowTriggeredAt: new Date(),
     dueDate: new Date(),
     sentAt: null,
     dailyLimitReached: false,
@@ -126,21 +103,19 @@ describe("truncateNameToTwoWords", () => {
 });
 
 describe("mergePanelCards", () => {
-  it("ordena Quente, Faltou, Reativação, Não agendou, nessa ordem fixa", () => {
+  it("ordena Quente, Reativação, Não agendou, nessa ordem fixa", () => {
     const merged = mergePanelCards({
       hotLeadCards: [hotLeadCard()],
-      noShowCards: [noShowCard()],
       reactivationCards: [reactivationCard()],
       neverScheduledCards: [neverScheduledCard()],
     });
 
-    expect(merged.map((c) => c.kind)).toEqual(["HOT_LEAD", "NO_SHOW", "REACTIVATION", "NEVER_SCHEDULED"]);
+    expect(merged.map((c) => c.kind)).toEqual(["HOT_LEAD", "REACTIVATION", "NEVER_SCHEDULED"]);
   });
 
   it("preserva a ordem interna de cada lista de origem (já vem ordenada por urgência)", () => {
     const merged = mergePanelCards({
       hotLeadCards: [hotLeadCard({ conversationId: "conv-a" }), hotLeadCard({ conversationId: "conv-b" })],
-      noShowCards: [],
       reactivationCards: [], neverScheduledCards: [],
     });
     expect(merged.map((c) => c.cardKey)).toEqual(["hot:conv-a:1", "hot:conv-b:1"]);
@@ -149,7 +124,6 @@ describe("mergePanelCards", () => {
   it("cardKey do Quente inclui o passo — a mesma conversa gera chaves diferentes em passos diferentes", () => {
     const merged = mergePanelCards({
       hotLeadCards: [hotLeadCard({ conversationId: "conv-a", step: 2 })],
-      noShowCards: [],
       reactivationCards: [], neverScheduledCards: [],
     });
     expect(merged[0]!.cardKey).toBe("hot:conv-a:2");
@@ -159,7 +133,6 @@ describe("mergePanelCards", () => {
   it("card do Quente no limite diário (sem ainda ter sido marcado) vem com disabledReason", () => {
     const merged = mergePanelCards({
       hotLeadCards: [hotLeadCard({ dailyLimitReached: true })],
-      noShowCards: [],
       reactivationCards: [], neverScheduledCards: [],
     });
     expect(merged[0]!.disabledReason).toBe("Limite diário atingido");
@@ -168,44 +141,37 @@ describe("mergePanelCards", () => {
   it("card do Quente já enviado nunca fica desabilitado, mesmo com limite atingido (não impede desfazer)", () => {
     const merged = mergePanelCards({
       hotLeadCards: [hotLeadCard({ dailyLimitReached: true, sentAt: new Date() })],
-      noShowCards: [],
       reactivationCards: [], neverScheduledCards: [],
     });
     expect(merged[0]!.disabledReason).toBeUndefined();
   });
 
-  it("card de Faltou no limite diário de WhatsApp (sem ainda ter sido marcado) vem com disabledReason", () => {
-    const merged = mergePanelCards({ hotLeadCards: [], noShowCards: [noShowCard({ dailyLimitReached: true })], reactivationCards: [], neverScheduledCards: [] });
-    expect(merged[0]!.disabledReason).toBe("Limite diário atingido");
-  });
 
   it("card de Reativação no limite diário de WhatsApp (sem ainda ter sido marcado) vem com disabledReason", () => {
-    const merged = mergePanelCards({ hotLeadCards: [], noShowCards: [], reactivationCards: [reactivationCard({ dailyLimitReached: true })], neverScheduledCards: [] });
+    const merged = mergePanelCards({ hotLeadCards: [], reactivationCards: [reactivationCard({ dailyLimitReached: true })], neverScheduledCards: [] });
     expect(merged[0]!.disabledReason).toBe("Limite diário atingido");
   });
 
-  it("card de Faltou/Reativação já enviado nunca fica desabilitado, mesmo com limite atingido", () => {
+  it("card de Reativação já enviado nunca fica desabilitado, mesmo com limite atingido", () => {
     const merged = mergePanelCards({
       hotLeadCards: [],
-      noShowCards: [noShowCard({ dailyLimitReached: true, sentAt: new Date() })],
       reactivationCards: [reactivationCard({ dailyLimitReached: true, sentAt: new Date() })], neverScheduledCards: [],
     });
     expect(merged.every((c) => c.disabledReason === undefined)).toBe(true);
   });
 
-  it("sem limite diário atingido: nenhum dos três tipos fica desabilitado", () => {
-    const merged = mergePanelCards({ hotLeadCards: [hotLeadCard()], noShowCards: [noShowCard()], reactivationCards: [reactivationCard()], neverScheduledCards: [] });
+  it("sem limite diário atingido: nenhum dos tipos fica desabilitado", () => {
+    const merged = mergePanelCards({ hotLeadCards: [hotLeadCard()], reactivationCards: [reactivationCard()], neverScheduledCards: [] });
     expect(merged.every((c) => c.disabledReason === undefined)).toBe(true);
   });
 
   it("listas vazias: lista vazia", () => {
-    expect(mergePanelCards({ hotLeadCards: [], noShowCards: [], reactivationCards: [], neverScheduledCards: [] })).toEqual([]);
+    expect(mergePanelCards({ hotLeadCards: [], reactivationCards: [], neverScheduledCards: [] })).toEqual([]);
   });
 
   it('reasonShort do Quente: só a categoria, sem "· há N dias · passo X de Y" (pedido explícito, só celular)', () => {
     const merged = mergePanelCards({
       hotLeadCards: [hotLeadCard({ category: "horario", reason: "Perguntou sobre horário · há 6 dias · passo 1 de 3" })],
-      noShowCards: [],
       reactivationCards: [], neverScheduledCards: [],
     });
     expect(merged[0]!.reasonShort).toBe("Perguntou sobre horário");
@@ -215,26 +181,15 @@ describe("mergePanelCards", () => {
   it("reasonShort do Quente: categoria preco_endereco", () => {
     const merged = mergePanelCards({
       hotLeadCards: [hotLeadCard({ category: "preco_endereco" })],
-      noShowCards: [],
       reactivationCards: [], neverScheduledCards: [],
     });
     expect(merged[0]!.reasonShort).toBe("Perguntou preço/endereço");
   });
 
-  it("reasonShort do Faltou: igual ao reason completo (pedido explícito, nada a encurtar)", () => {
-    const merged = mergePanelCards({
-      hotLeadCards: [],
-      noShowCards: [noShowCard({ reason: "Faltou há 3 dias · mensagem 1 de 2" })],
-      reactivationCards: [], neverScheduledCards: [],
-    });
-    expect(merged[0]!.reasonShort).toBe("Faltou há 3 dias · mensagem 1 de 2");
-    expect(merged[0]!.reasonShort).toBe(merged[0]!.reason);
-  });
 
   it('reasonShort da Reativação: "N dias após", sem "o procedimento"', () => {
     const merged = mergePanelCards({
       hotLeadCards: [],
-      noShowCards: [],
       reactivationCards: [reactivationCard({ thresholdDays: 90 })], neverScheduledCards: [],
     });
     expect(merged[0]!.reasonShort).toBe("90 dias após");
@@ -244,7 +199,6 @@ describe("mergePanelCards", () => {
   it('"Não agendou": canal sempre INSTAGRAM, nunca WhatsApp (pedido explícito)', () => {
     const merged = mergePanelCards({
       hotLeadCards: [],
-      noShowCards: [],
       reactivationCards: [],
       neverScheduledCards: [neverScheduledCard()],
     });
@@ -255,7 +209,6 @@ describe("mergePanelCards", () => {
   it('cardKey do "Não agendou" inclui conversationId e o passo (D30/D60)', () => {
     const merged = mergePanelCards({
       hotLeadCards: [],
-      noShowCards: [],
       reactivationCards: [],
       neverScheduledCards: [neverScheduledCard({ conversationId: "conv-x", step: 2 })],
     });
@@ -263,10 +216,9 @@ describe("mergePanelCards", () => {
     expect(merged[0]!.actionKey).toEqual({ kind: "NEVER_SCHEDULED", conversationId: "conv-x", step: 2 });
   });
 
-  it('reasonShort do "Não agendou": igual ao reason completo (mesmo padrão do Faltou, nada a encurtar)', () => {
+  it('reasonShort do "Não agendou": igual ao reason completo (nada a encurtar)', () => {
     const merged = mergePanelCards({
       hotLeadCards: [],
-      noShowCards: [],
       reactivationCards: [],
       neverScheduledCards: [neverScheduledCard({ reason: "Sem agendamento há 61 dias · mensagem 2 de 2" })],
     });
@@ -277,7 +229,6 @@ describe("mergePanelCards", () => {
   it('"Não agendou" nunca vem com disabledReason (sem limite diário, não pedido)', () => {
     const merged = mergePanelCards({
       hotLeadCards: [],
-      noShowCards: [],
       reactivationCards: [],
       neverScheduledCards: [neverScheduledCard()],
     });

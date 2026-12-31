@@ -9,8 +9,6 @@ import { WHATSAPP_ACTION_BUTTON_CLASS, REACTIVATION_UNDO_BUTTON_CLASS } from "@/
 import {
   toggleReactivationCardSentClientAction,
   sendReactivationWhatsAppMessageClientAction,
-  toggleNoShowCardSentClientAction,
-  sendNoShowCardWhatsAppMessageClientAction,
   toggleHotLeadCardSentClientAction,
   toggleNeverScheduledCardSentClientAction,
 } from "@/app/dashboard/actions";
@@ -21,25 +19,23 @@ import { groupPanelCardsForDisplay, type PanelCard, type PanelCardKind } from "@
 // Rótulo por tipo de card — pedido explícito (ajuste pós-reorganização,
 // ver docs/design-audit.md): a etiqueta deixou de usar o componente Badge
 // (selo grande, com cor própria por tipo — "competia" com a cor do botão
-// de ação) e virou um texto pequeno com fundo bem sutil, igual pros 4
+// de ação) e virou um texto pequeno com fundo bem sutil, igual pros 3
 // tipos (ver renderRow abaixo) — só o RÓTULO ainda diferencia o tipo, não
 // mais a cor.
 const KIND_LABEL: Record<PanelCardKind, string> = {
   HOT_LEAD: "Quente",
-  NO_SHOW: "Faltou",
   REACTIVATION: "Reativação",
   NEVER_SCHEDULED: "Não agendou",
 };
 
 // Cor por tipo (ajuste dedicado — ver globals.css/DESIGN.md): Reativação
-// no azul da marca, Follow-up e seus subtipos (Faltou/Não agendou/Quente)
+// no azul da marca, Follow-up e seus subtipos (Não agendou/Quente)
 // no marrom/dourado já usado no VEXO. Sem faixa lateral grossa — só a
 // borda fina do cartão (inteira) tingida a ~35% e o fundo da etiqueta a
 // ~16%, aplicados abaixo em CARD_BORDER_CLASS/KIND_TAG_CLASS.
 const CARD_BORDER_CLASS: Record<PanelCardKind, string> = {
   REACTIVATION: "border-vexo-cardTypeReativacao/35",
   HOT_LEAD: "border-vexo-cardTypeFollowup/35",
-  NO_SHOW: "border-vexo-cardTypeFollowup/35",
   NEVER_SCHEDULED: "border-vexo-cardTypeFollowup/35",
 };
 // Etiqueta "REATIVAÇÃO" em verde (pedido explícito — inspirado num app
@@ -52,7 +48,6 @@ const CARD_BORDER_CLASS: Record<PanelCardKind, string> = {
 const KIND_TAG_CLASS: Record<PanelCardKind, string> = {
   REACTIVATION: "bg-vexo-cardTypeReativacaoChipText/16 text-vexo-cardTypeReativacaoChipText",
   HOT_LEAD: "bg-vexo-cardTypeFollowup/16 text-vexo-cardTypeFollowup",
-  NO_SHOW: "bg-vexo-cardTypeFollowup/16 text-vexo-cardTypeFollowup",
   NEVER_SCHEDULED: "bg-vexo-cardTypeFollowup/16 text-vexo-cardTypeFollowup",
 };
 
@@ -93,7 +88,7 @@ function noticeForFailure(reason: WhatsAppFailureReason): string {
 // SEMPRE aberta (pedido explícito, reorganização do Painel — ver
 // docs/design-audit.md: "tudo o que exige ação fica sempre aberto e
 // visível, sem abas e sem seções recolhidas"). Une os 4 tipos de card
-// (Reativação/Faltou/Quente/Não agendou, já mesclados em `cards` por
+// (Reativação/Quente/Não agendou, já mesclados em `cards` por
 // mergePanelCards, panel-cards.ts) numa lista ÚNICA, agrupada em
 // "Atrasados"/"Hoje" por prioridade (groupPanelCardsForDisplay) e SEM
 // rolagem interna nem "ver todos" — mostra todos os pendentes. Os já
@@ -106,8 +101,6 @@ export type ReactivationRailProps = {
   cards: PanelCard[];
   action?: (appointmentId: string, thresholdDays: number) => Promise<unknown>;
   sendWhatsappAction?: (appointmentId: string, thresholdDays: number) => Promise<SendReactivationWhatsAppResult>;
-  noShowToggleAction?: (appointmentId: string, step: number) => Promise<unknown>;
-  noShowSendWhatsappAction?: (appointmentId: string, step: number) => Promise<SendReactivationWhatsAppResult>;
   hotLeadToggleAction?: (conversationId: string, step: number) => Promise<ToggleHotLeadCardSentResult>;
   neverScheduledToggleAction?: (conversationId: string, step: number) => Promise<unknown>;
   // "N enviadas · M voltaram" do período selecionado (ver
@@ -128,8 +121,6 @@ export function ReactivationRail({
   cards,
   action = toggleReactivationCardSentClientAction,
   sendWhatsappAction = sendReactivationWhatsAppMessageClientAction,
-  noShowToggleAction = toggleNoShowCardSentClientAction,
-  noShowSendWhatsappAction = sendNoShowCardWhatsAppMessageClientAction,
   hotLeadToggleAction = toggleHotLeadCardSentClientAction,
   neverScheduledToggleAction = toggleNeverScheduledCardSentClientAction,
   returnMetric,
@@ -140,7 +131,7 @@ export function ReactivationRail({
   useEffect(() => setLocalCards(cards), [cards]);
   const [sentOpen, setSentOpen] = useState(false);
 
-  // Só pro canal WhatsApp (Reativação e Faltou): quais cards estão com o
+  // Só pro canal WhatsApp (Reativação): quais cards estão com o
   // envio em andamento (botão desabilitado, "Enviando…"), o aviso discreto
   // atual de cada card (se algum) e quais já caíram de volta pro fluxo
   // manual de antes (ver reason "disconnected" em handleSendWhatsapp) —
@@ -164,8 +155,7 @@ export function ReactivationRail({
     setLocalCards((prev) => prev.map((c) => (c.cardKey === cardKey ? { ...c, sentAt } : c)));
   }
 
-  // Alterna a marcação de enviado — usada no "✓" de desfazer (Reativação e
-  // Faltou) e no botão de WhatsApp quando já caiu pro fluxo manual (abrir o
+  // Alterna a marcação de enviado — usada no "✓" de desfazer (Reativação) e no botão de WhatsApp quando já caiu pro fluxo manual (abrir o
   // wa.me manualmente conta como "enviado"). Otimista: alterna sentAt local
   // na hora; se a action falhar, desfaz a atualização otimista.
   function handleToggleSent(card: PanelCard) {
@@ -176,9 +166,7 @@ export function ReactivationRail({
     const promise =
       card.actionKey.kind === "REACTIVATION"
         ? action(card.actionKey.appointmentId, card.actionKey.thresholdDays)
-        : card.actionKey.kind === "NO_SHOW"
-          ? noShowToggleAction(card.actionKey.appointmentId, card.actionKey.step)
-          : card.actionKey.kind === "NEVER_SCHEDULED"
+        : card.actionKey.kind === "NEVER_SCHEDULED"
             ? neverScheduledToggleAction(card.actionKey.conversationId, card.actionKey.step)
             : Promise.resolve();
 
@@ -215,9 +203,7 @@ export function ReactivationRail({
     const promise =
       card.actionKey.kind === "REACTIVATION"
         ? action(card.actionKey.appointmentId, card.actionKey.thresholdDays)
-        : card.actionKey.kind === "NEVER_SCHEDULED"
-          ? neverScheduledToggleAction(card.actionKey.conversationId, card.actionKey.step)
-          : noShowToggleAction(card.actionKey.appointmentId, card.actionKey.step);
+        : neverScheduledToggleAction(card.actionKey.conversationId, card.actionKey.step);
     promise.catch((err) => console.error("[vexo] Falha ao marcar card (Instagram) como enviado:", err));
   }
 
@@ -226,16 +212,13 @@ export function ReactivationRail({
   // uma mensagem; nunca reenvia enquanto já está "Enviando…" pra este
   // mesmo card. Só confirma sentAt depois do servidor confirmar sucesso.
   async function handleSendWhatsapp(card: PanelCard) {
-    if (card.actionKey.kind === "HOT_LEAD" || card.actionKey.kind === "NEVER_SCHEDULED") return; // Quente e Não agendou nunca enviam WhatsApp
+    if (card.actionKey.kind !== "REACTIVATION") return; // só Reativação envia WhatsApp
     const key = card.cardKey;
     if (sendingKeys.has(key)) return;
 
     setSendingKeys((prev) => new Set(prev).add(key));
     try {
-      const result =
-        card.actionKey.kind === "REACTIVATION"
-          ? await sendWhatsappAction(card.actionKey.appointmentId, card.actionKey.thresholdDays)
-          : await noShowSendWhatsappAction(card.actionKey.appointmentId, card.actionKey.step);
+      const result = await sendWhatsappAction(card.actionKey.appointmentId, card.actionKey.thresholdDays);
 
       if (result.ok) {
         setSentOptimistically(key, new Date());

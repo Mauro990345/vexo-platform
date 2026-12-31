@@ -31,8 +31,6 @@ function card(overrides: Partial<PanelCard> = {}): PanelCard {
 const noopActions = {
   action: vi.fn(),
   sendWhatsappAction: vi.fn(),
-  noShowToggleAction: vi.fn(),
-  noShowSendWhatsappAction: vi.fn(),
   hotLeadToggleAction: vi.fn(),
   neverScheduledToggleAction: vi.fn(),
 };
@@ -125,7 +123,6 @@ describe("ReactivationRail", () => {
   });
 
   it.each([
-    ["Faltou", "NO_SHOW" as const, { kind: "NO_SHOW" as const, appointmentId: "appt-1", step: 1 }],
     ["Não agendou", "NEVER_SCHEDULED" as const, { kind: "NEVER_SCHEDULED" as const, conversationId: "conv-1", step: 1 }],
     ["Quente", "HOT_LEAD" as const, { kind: "HOT_LEAD" as const, conversationId: "conv-1", step: 1 }],
   ])('Follow-up / %s: borda e etiqueta tingidas de marrom/dourado (card-type-followup)', (_label, kind, actionKey) => {
@@ -143,10 +140,10 @@ describe("ReactivationRail", () => {
     expect(markup).not.toContain("absolute left-0 top-1/2 h-10 w-0.5");
   });
 
-  it("a barrinha só aparece em cards de Reativação, nunca em Faltou/Quente/Não agendou", () => {
+  it("a barrinha só aparece em cards de Reativação, nunca em Quente/Não agendou", () => {
     const markup = renderToStaticMarkup(
       <ReactivationRail
-        cards={[card({ kind: "NO_SHOW", actionKey: { kind: "NO_SHOW", appointmentId: "appt-1", step: 1 }, channel: "INSTAGRAM" })]}
+        cards={[card({ kind: "NEVER_SCHEDULED", actionKey: { kind: "NEVER_SCHEDULED", conversationId: "conv-1", step: 1 }, channel: "INSTAGRAM" })]}
         {...noopActions}
       />
     );

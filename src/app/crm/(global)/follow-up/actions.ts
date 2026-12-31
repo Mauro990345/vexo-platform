@@ -195,8 +195,7 @@ export async function updateFollowUpSettings(formData: FormData) {
   revalidatePath("/crm", "layout");
 }
 
-// Textos dos passos do card "Faltou" (D3/D10/D30, ver NoShowCardSettings/
-// no-show-cards.ts) + "Não agendou" (D2/D4/D10/D30/D60, ver
+// Textos dos passos do card "Não agendou" (D2/D4/D10/D30/D60, ver
 // never-scheduled-cards.ts) + Reativação (5 textos em rodízio,
 // reactivation.ts) + Quente (9
 // textos, 3 por passo, hot-lead-cards.ts) — AGORA TODOS GLOBAIS (pedido
@@ -207,7 +206,7 @@ export async function updateFollowUpSettings(formData: FormData) {
 // de ser lidos). Vazio = usa o texto padrão de cada um. Aba "Cards do
 // Painel" (FollowUpView.tsx) pedido explícito: 4 grupos recolhíveis, UM
 // botão "Salvar textos" pros 4 juntos — por isso uma action só, gravando
-// as QUATRO tabelas de configuração numa transação (cada uma continua
+// as TRÊS tabelas de configuração numa transação (cada uma continua
 // separada — cards com regra de elegibilidade bem diferente — só a TELA
 // os agrupa).
 export async function updatePanelCardSettings(formData: FormData) {
@@ -217,8 +216,6 @@ export async function updatePanelCardSettings(formData: FormData) {
     return String(formData.get(name) ?? "").trim() || null;
   }
 
-  const day3Content = field("day3Content");
-  const day10Content = field("day10Content");
   const day30Content = field("day30Content");
   const day60Content = field("day60Content");
   // Nomes de campo prefixados (ver comentário em FollowUpView.tsx) — sem
@@ -226,7 +223,6 @@ export async function updatePanelCardSettings(formData: FormData) {
   // <form>. noShowDay30Content = 3º passo do Faltou (item 1, rodada
   // atual); neverScheduledDay10Content = novo 3º passo do Não agendou
   // (item 2, rodada atual).
-  const noShowDay30Content = field("noShowDay30Content");
   const neverScheduledDay10Content = field("neverScheduledDay10Content");
   // D2/D4 do Não agendou (rodada atual) — nomes de campo sem colisão (o
   // grupo "Faltou" não tem day2Content/day4Content).
@@ -252,11 +248,6 @@ export async function updatePanelCardSettings(formData: FormData) {
   };
 
   await prisma.$transaction([
-    prisma.noShowCardSettings.upsert({
-      where: { id: "singleton" },
-      create: { id: "singleton", day3Content, day10Content, day30Content: noShowDay30Content },
-      update: { day3Content, day10Content, day30Content: noShowDay30Content },
-    }),
     prisma.neverScheduledCardSettings.upsert({
       where: { id: "singleton" },
       create: {

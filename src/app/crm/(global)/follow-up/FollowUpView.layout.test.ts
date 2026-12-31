@@ -51,9 +51,6 @@ vi.mock("@/lib/prisma", () => ({
     followUpSettings: {
       findUnique: vi.fn(async () => ({ id: "singleton", silenceHours: 24 })),
     },
-    noShowCardSettings: {
-      findUnique: vi.fn(async () => ({ id: "singleton", day3Content: null, day10Content: null, day30Content: null })),
-    },
     neverScheduledCardSettings: {
       findUnique: vi.fn(async () => ({
         id: "singleton",
@@ -185,7 +182,7 @@ describe("Follow-up — layout real do ajuste visual (mesmos princípios do Pain
     await page.getByRole("button", { name: "Cards do Painel", exact: true }).click();
     await page.waitForTimeout(30);
     const panelCardsText = await page.textContent("body");
-    expect(panelCardsText).toContain("Faltou");
+    expect(panelCardsText).not.toContain("Faltou");
     expect(panelCardsText).toContain("Não agendou");
     expect(panelCardsText).toContain("Reativação");
     expect(panelCardsText).toContain("Quente");

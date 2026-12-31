@@ -124,11 +124,6 @@ vi.mock("@/lib/reactivation", async () => {
   };
 });
 
-vi.mock("@/lib/no-show-cards", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/no-show-cards")>("@/lib/no-show-cards");
-  return { ...actual, getNoShowCards: vi.fn(async () => []) };
-});
-
 vi.mock("@/lib/hot-lead-cards", async () => {
   const actual = await vi.importActual<typeof import("@/lib/hot-lead-cards")>("@/lib/hot-lead-cards");
   return { ...actual, getHotLeadCards: vi.fn(async () => []) };

@@ -2228,3 +2228,9 @@ abrem só o "Texto do lembrete" (usado no Instagram; o WhatsApp oficial usa os m
 
 Lista só de leitura (um bloco por passo: "Passo N · prazo" em `text-card` e o texto em `text-xs`),
 sem editar, adicionar ou remover: cada passo é um modelo aprovado pela Meta.
+
+## Card manual "Faltou" removido
+
+Quem falta é acompanhado só pela sequência automática "Não compareceu". Saíram o grupo "Faltou" de
+Follow-up > Cards do Painel e os cards "Faltou" de "Para fazer hoje" (menções acima a eles são
+histórico). O botão "Não compareceu" e o status "Faltou" seguem iguais.
