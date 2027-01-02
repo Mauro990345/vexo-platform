@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { copyClinicConfigAction } from "@/app/crm/clinicas/actions";
 
 const PARTS = [
-  ["copyBriefing", "Briefing"],
   ["copyAgent", "Agente de IA"],
   ["copyAutomations", "Automações"],
 ] as const;
