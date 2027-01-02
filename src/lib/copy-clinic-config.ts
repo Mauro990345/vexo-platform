@@ -2,32 +2,16 @@ import { prisma } from "@/lib/prisma";
 
 // "Copiar de outra conta": lista EXPLÍCITA do que cada caixa copia. Campo novo
 // numa dessas telas precisa entrar aqui. Nunca: nome, tipo, endereço,
-// telefones, conexões, leads/conversas/agendamentos, nem mídia da conta de
+// telefones, Briefing (respostas de cada clínica), conexões, leads/conversas/agendamentos, nem mídia da conta de
 // origem (vídeo de apresentação, áudio do orçamento, fotos), que a identifica.
-export type CopyParts = { briefing: boolean; agent: boolean; automations: boolean };
+export type CopyParts = { agent: boolean; automations: boolean };
 
 export function readCopyParts(formData: FormData): CopyParts {
   return {
-    briefing: formData.get("copyBriefing") === "on",
     agent: formData.get("copyAgent") === "on",
     automations: formData.get("copyAutomations") === "on",
   };
 }
-
-const BRIEFING_FIELDS = {
-  flagshipService: true,
-  currentlyAdvertises: true,
-  advertisingMonthlySpend: true,
-  revenueRange: true,
-  whatTried: true,
-  hasSecretary: true,
-  aiPersonaName: true,
-  competitorInstagram1: true,
-  competitorInstagram2: true,
-  vexoGoal: true,
-  vexoGoalOther: true,
-  averageTicket: true,
-} as const;
 
 const AGENT_FIELDS = {
   aiSystemPrompt: true,
@@ -52,14 +36,13 @@ export async function copyClinicConfig(fromClinicId: string, toClinicId: string,
     select: {
       ...AGENT_FIELDS,
       fullFaceBonusEnabled: true,
-      briefing: { select: BRIEFING_FIELDS },
       reminderConfig: { select: { firstMessageTemplate: true, secondMessageTemplate: true } },
       reactivationConfig: { select: { availablePeriods: true, defaultPeriods: true, dailyWhatsappLimit: true } },
       hotLeadConfig: { select: { dailyLimit: true } },
     },
   });
   if (!source) throw new Error("A conta de origem não existe mais.");
-  const { briefing, reminderConfig, reactivationConfig, hotLeadConfig, fullFaceBonusEnabled, ...agent } = source;
+  const { reminderConfig, reactivationConfig, hotLeadConfig, fullFaceBonusEnabled, ...agent } = source;
 
   const clinicData = { ...(parts.agent ? agent : {}), ...(parts.automations ? { fullFaceBonusEnabled } : {}) };
   const reminders = reminderConfig ?? { firstMessageTemplate: null, secondMessageTemplate: null };
@@ -69,10 +52,6 @@ export async function copyClinicConfig(fromClinicId: string, toClinicId: string,
 
   await prisma.$transaction([
     ...(Object.keys(clinicData).length ? [prisma.clinic.update({ where: { id: clinicId }, data: clinicData })] : []),
-    // Origem sem briefing: o do destino fica como está. Endereço e WhatsApps nunca entram.
-    ...(parts.briefing && briefing
-      ? [prisma.briefing.upsert({ where: { clinicId }, create: { clinicId, ...briefing, copied: true }, update: { ...briefing, copied: true } })]
-      : []),
     ...(parts.automations
       ? [
           prisma.reminderConfig.upsert({ where: { clinicId }, create: { clinicId, ...reminders }, update: reminders }),

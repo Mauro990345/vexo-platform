@@ -133,7 +133,7 @@ describe("createClinic — snapshot opcional (\"Copiar configurações de:\")", 
 
     await createClinic(newClinicForm({ name: "Clínica Nova", copyFromClinicId: "clinic-origem", copyAgent: "on" }));
 
-    expect(copyClinicConfigMock).toHaveBeenCalledWith("clinic-origem", "clinic-new", { briefing: false, agent: true, automations: false });
+    expect(copyClinicConfigMock).toHaveBeenCalledWith("clinic-origem", "clinic-new", { agent: true, automations: false });
   });
 
   it("clínica de origem não existe mais (corrida rara): cai no comportamento padrão, sem erro", async () => {

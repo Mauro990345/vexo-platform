@@ -2239,6 +2239,6 @@ histórico). O botão "Não compareceu" e o status "Faltou" seguem iguais.
 
 Em Contas, cada linha tem "Copiar" ao lado de "Relatório" e "Excluir" (mesmo tamanho e estilo); a
 conta da linha é a que recebe. Abre uma janelinha (`<dialog>` nativo, `w-80`): nome da conta, conta
-de origem, caixas "Briefing", "Agente de IA" e "Automações", uma frase de aviso e
-"Cancelar"/"Copiar"; depois, confirmação curta com "Fechar". Na criação de conta, as mesmas três
+de origem, caixas "Agente de IA" e "Automações", uma frase de aviso e
+"Cancelar"/"Copiar"; depois, confirmação curta com "Fechar". Na criação de conta, as mesmas duas
 caixas (marcadas) ficam sob "Copiar configurações de".
