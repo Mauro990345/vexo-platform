@@ -13,6 +13,11 @@ vi.mock("@/lib/reactivation", () => ({
   isValidReturnPeriodDays: () => true,
 }));
 
+const copyClinicConfigMock = vi.fn();
+vi.mock("@/lib/copy-clinic-config", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/copy-clinic-config")>("@/lib/copy-clinic-config")),
+  copyClinicConfig: (...args: unknown[]) => copyClinicConfigMock(...args),
+}));
 const clinicFindUniqueMock = vi.fn();
 const clinicCreateMock = vi.fn();
 const briefingLinkUpdateMock = vi.fn();
@@ -106,6 +111,7 @@ describe("createClinic — snapshot opcional (\"Copiar configurações de:\")", 
     requireInternalSessionMock.mockReset();
     clinicFindUniqueMock.mockReset();
     clinicCreateMock.mockReset();
+    copyClinicConfigMock.mockReset();
     requireInternalSessionMock.mockResolvedValue({ user: { role: "INTERNAL_ADMIN" } });
     clinicCreateMock.mockResolvedValue({ id: "clinic-new" });
   });
@@ -122,87 +128,18 @@ describe("createClinic — snapshot opcional (\"Copiar configurações de:\")", 
     expect(data.hotLeadConfig).toBeUndefined();
   });
 
-  it("com origem preenchida: copia prompt, delay, lembretes, prazos de retorno e os dois limites diários", async () => {
-    clinicFindUniqueMock.mockResolvedValue({
-      aiSystemPrompt: "Prompt da clínica origem",
-      firstBandDelaySeconds: 20,
-      reminderConfig: { firstMessageTemplate: "Lembrete 1", secondMessageTemplate: "Lembrete 2" },
-      reactivationConfig: { availablePeriods: [30, 60, 90], defaultPeriods: [30], dailyWhatsappLimit: 25 },
-      hotLeadConfig: { dailyLimit: 8 },
-    });
+  it("com origem escolhida: cria a conta e copia só as caixas marcadas", async () => {
+    clinicFindUniqueMock.mockResolvedValue({ id: "clinic-origem" });
 
-    await createClinic(newClinicForm({ name: "Clínica Nova", copyFromClinicId: "clinic-origem" }));
+    await createClinic(newClinicForm({ name: "Clínica Nova", copyFromClinicId: "clinic-origem", copyAgent: "on" }));
 
-    expect(clinicFindUniqueMock).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "clinic-origem" } }));
-    const data = clinicCreateMock.mock.calls[0]![0].data;
-    expect(data.aiSystemPrompt).toBe("Prompt da clínica origem");
-    expect(data.firstBandDelaySeconds).toBe(20);
-    expect(data.reminderConfig).toEqual({
-      create: { firstMessageTemplate: "Lembrete 1", secondMessageTemplate: "Lembrete 2" },
-    });
-    expect(data.reactivationConfig).toEqual({
-      create: { availablePeriods: [30, 60, 90], defaultPeriods: [30], dailyWhatsappLimit: 25 },
-    });
-    expect(data.hotLeadConfig).toEqual({ create: { dailyLimit: 8 } });
-  });
-
-  it("nunca copia dado específico, conexão/credencial ou contador de rotação — só os campos explicitamente selecionados chegam no create", async () => {
-    clinicFindUniqueMock.mockResolvedValue({
-      aiSystemPrompt: "Prompt",
-      firstBandDelaySeconds: 20,
-      reminderConfig: { firstMessageTemplate: null, secondMessageTemplate: null },
-      reactivationConfig: { availablePeriods: [30], defaultPeriods: [30], dailyWhatsappLimit: 15 },
-      hotLeadConfig: { dailyLimit: 5 },
-    });
-
-    await createClinic(newClinicForm({ name: "Clínica Nova", address: "Rua X, 123", copyFromClinicId: "clinic-origem" }));
-
-    // A consulta à origem só pediu (select) os campos copiáveis — nem
-    // address/aiSystemPrompt de outro lead/confirmationVideoUrl/
-    // whatsappInstanceName/sequenceCounter/message1-5 entram no select,
-    // então fisicamente não têm como vazar pro create.
-    const selectedFields = clinicFindUniqueMock.mock.calls[0]![0].select;
-    expect(Object.keys(selectedFields)).toEqual([
-      "aiSystemPrompt",
-      "firstBandDelaySeconds",
-      "reminderConfig",
-      "reactivationConfig",
-      "hotLeadConfig",
-    ]);
-    expect(selectedFields.reactivationConfig.select).toEqual({ availablePeriods: true, defaultPeriods: true, dailyWhatsappLimit: true });
-    expect(selectedFields.hotLeadConfig.select).toEqual({ dailyLimit: true });
-
-    const data = clinicCreateMock.mock.calls[0]![0].data;
-    expect(data.address).toBe("Rua X, 123"); // vem do FORM desta clínica, não da origem
-    expect(data.whatsappInstanceName).toBe(data.slug); // sempre da clínica NOVA, nunca da origem
-  });
-
-  it("origem sem reactivationConfig/hotLeadConfig salvos ainda: não cria essas linhas (mesmo comportamento de sem origem)", async () => {
-    clinicFindUniqueMock.mockResolvedValue({
-      aiSystemPrompt: null,
-      firstBandDelaySeconds: 45,
-      reminderConfig: null,
-      reactivationConfig: null,
-      hotLeadConfig: null,
-    });
-
-    await createClinic(newClinicForm({ name: "Clínica Nova", copyFromClinicId: "clinic-origem" }));
-
-    const data = clinicCreateMock.mock.calls[0]![0].data;
-    expect(data.reminderConfig).toEqual({ create: {} });
-    expect(data.reactivationConfig).toBeUndefined();
-    expect(data.hotLeadConfig).toBeUndefined();
-    expect(data.aiSystemPrompt).toBeUndefined();
+    expect(copyClinicConfigMock).toHaveBeenCalledWith("clinic-origem", "clinic-new", { briefing: false, agent: true, automations: false });
   });
 
   it("clínica de origem não existe mais (corrida rara): cai no comportamento padrão, sem erro", async () => {
     clinicFindUniqueMock.mockResolvedValue(null);
-
-    await expect(createClinic(newClinicForm({ name: "Clínica Nova", copyFromClinicId: "clinic-sumiu" }))).resolves.not.toThrow();
-
-    const data = clinicCreateMock.mock.calls[0]![0].data;
-    expect(data.reminderConfig).toEqual({ create: {} });
-    expect(data.reactivationConfig).toBeUndefined();
+    await createClinic(newClinicForm({ name: "Clínica Nova", copyFromClinicId: "clinic-sumiu", copyAgent: "on" }));
+    expect(copyClinicConfigMock).not.toHaveBeenCalled();
   });
 
   it("nome em branco: lança erro antes de consultar ou criar qualquer coisa", async () => {
