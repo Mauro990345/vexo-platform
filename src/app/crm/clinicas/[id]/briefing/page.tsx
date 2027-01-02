@@ -157,8 +157,14 @@ export default async function ClinicBriefingPage({ params }: { params: { id: str
             <AnswerRow question={copy.addressTitle} answer={accountAddress ?? "Não informado"} />
             <AnswerRow question={copy.whatsapp} answer={accountWhatsapps.join(" · ") || "Não informado"} />
             <p className="pt-1 text-[11px] text-vexo-muted">
-              Enviado em {briefing.submittedAt.toLocaleString("pt-BR")}
-              {briefing.updatedAt > briefing.submittedAt && ` · atualizado em ${briefing.updatedAt.toLocaleString("pt-BR")}`}
+              {briefing.copied ? (
+                "Copiado de outra conta. O cliente ainda não respondeu."
+              ) : (
+                <>
+                Enviado em {briefing.submittedAt.toLocaleString("pt-BR")}
+                {briefing.updatedAt > briefing.submittedAt && ` · atualizado em ${briefing.updatedAt.toLocaleString("pt-BR")}`}
+                </>
+              )}
             </p>
           </div>
           </BriefingAnswersEditor>

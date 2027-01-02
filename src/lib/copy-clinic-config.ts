@@ -71,7 +71,7 @@ export async function copyClinicConfig(fromClinicId: string, toClinicId: string,
     ...(Object.keys(clinicData).length ? [prisma.clinic.update({ where: { id: clinicId }, data: clinicData })] : []),
     // Origem sem briefing: o do destino fica como está. Endereço e WhatsApps nunca entram.
     ...(parts.briefing && briefing
-      ? [prisma.briefing.upsert({ where: { clinicId }, create: { clinicId, ...briefing }, update: briefing })]
+      ? [prisma.briefing.upsert({ where: { clinicId }, create: { clinicId, ...briefing, copied: true }, update: { ...briefing, copied: true } })]
       : []),
     ...(parts.automations
       ? [

@@ -54,7 +54,7 @@ export default async function BriefingPage({ params }: { params: { token: string
   // formulário com a última resposta enviada — reenviar sobrescreve, sem
   // criar um histórico novo (ver comentário no schema, model Briefing).
   const existingRow = await prisma.briefing.findUnique({ where: { clinicId: link.clinicId } });
-  const existing = existingRow
+  const existing = existingRow && !existingRow.copied
     ? {
         flagshipService: existingRow.flagshipService,
         currentlyAdvertises: existingRow.currentlyAdvertises,
