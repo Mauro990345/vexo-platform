@@ -36,7 +36,6 @@ vi.mock("@/lib/prisma", () => ({
         reactivationConfig: { availablePeriods: [7, 15, 30], defaultPeriods: [15], dailyWhatsappLimit: 20 },
         hotLeadConfig: { dailyLimit: 5 },
       })),
-      findMany: vi.fn(async () => [{ id: "clinic-2", name: "Outra Clínica com um nome bem comprido para caber" }]),
     },
   },
 }));
@@ -48,7 +47,6 @@ vi.mock("../../actions", () => ({
   updateClinicDailyWhatsappLimit: vi.fn(),
   updateClinicHotLeadDailyLimit: vi.fn(),
   logApproach: vi.fn(),
-  copyClinicConfigAction: vi.fn(),
 }));
 
 const TAB_LABELS = ["Configuração", "Registrar abordagens de hoje"];
