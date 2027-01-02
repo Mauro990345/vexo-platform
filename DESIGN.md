@@ -2234,3 +2234,10 @@ sem editar, adicionar ou remover: cada passo é um modelo aprovado pela Meta.
 Quem falta é acompanhado só pela sequência automática "Não compareceu". Saíram o grupo "Faltou" de
 Follow-up > Cards do Painel e os cards "Faltou" de "Para fazer hoje" (menções acima a eles são
 histórico). O botão "Não compareceu" e o status "Faltou" seguem iguais.
+
+## "Copiar de outra conta"
+
+Botão pequeno (borda, `text-meta`) à direita do título de Automações. Abre uma janelinha (`<dialog>`
+nativo, `w-80`): conta de origem, caixas "Briefing", "Agente de IA" e "Automações", uma frase de aviso
+e "Cancelar"/"Copiar". Na criação de conta, as mesmas três caixas (marcadas) ficam sob
+"Copiar configurações de".

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { createClinic } from "@/app/crm/clinicas/actions";
+import { CopyPartsCheckboxes } from "@/components/CopyClinicConfig";
 
 export const dynamic = "force-dynamic";
 
@@ -78,12 +79,9 @@ export default async function NewClinicPage() {
                 </option>
               ))}
             </select>
-            <p className="mt-1 text-xs text-vexo-muted">
-              Copia lembretes, prazos de retorno, tentativas do Quente, limites diários de envio e
-              o prompt do agente de IA da clínica escolhida — nunca conexões, dados específicos
-              (endereço, briefing, vídeo de confirmação), leads, conversas ou agendamentos. As duas
-              clínicas ficam totalmente independentes depois — alterar uma não muda a outra.
-            </p>
+            <div className="mt-2">
+              <CopyPartsCheckboxes defaultChecked />
+            </div>
           </div>
         )}
 
