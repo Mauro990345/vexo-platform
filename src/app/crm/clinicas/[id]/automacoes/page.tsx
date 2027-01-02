@@ -1,4 +1,3 @@
-import { CopyClinicConfigButton } from "@/components/CopyClinicConfig";
 import { notFound } from "next/navigation";
 import { Settings, ClipboardList } from "lucide-react";
 import { prisma } from "@/lib/prisma";
@@ -10,7 +9,6 @@ import { WhatsappNumberList } from "@/components/WhatsappNumberList";
 import {
   updateClinicSettings,
   updateClinicReminders,
-  copyClinicConfigAction,
   updateClinicReturnPeriods,
   updateClinicDailyWhatsappLimit,
   updateClinicHotLeadDailyLimit,
@@ -43,11 +41,6 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
     include: { reminderConfig: true, reactivationConfig: true, hotLeadConfig: true },
   });
   if (!clinic) notFound();
-  const otherClinics = await prisma.clinic.findMany({
-    where: { id: { not: params.id } },
-    select: { id: true, name: true },
-    orderBy: { name: "asc" },
-  });
 
   const isStore = clinic.accountType === "STORE";
 
@@ -57,10 +50,7 @@ export default async function ClinicAutomationPage({ params }: { params: { id: s
 
   return (
     <div className="max-w-3xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-page-title tracking-tight">Automações</h1>
-        <CopyClinicConfigButton clinics={otherClinics} action={copyClinicConfigAction.bind(null, clinic.id)} />
-      </div>
+      <h1 className="text-page-title tracking-tight">Automações</h1>
 
       {/* Abas horizontais — mesmo padrão do topo do Follow-up (ver
           FollowUpView.tsx): clicar numa aba troca o conteúdo abaixo, sem

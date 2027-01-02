@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { deleteClinic } from "@/app/crm/clinicas/actions";
 import { ConfirmSubmitButton } from "@/components/ConfirmSubmitButton";
+import { CopyClinicConfigButton } from "@/components/CopyClinicConfig";
 import { ClinicReportTrigger } from "@/components/ClinicReportPanel";
+
+const ROW_BUTTON = "rounded-md border border-vexo-border px-2 py-1 text-card text-vexo-muted";
 
 type ClinicRow = { id: string; name: string; active: boolean; reportNextSendDateLabel: string | null };
 
@@ -47,10 +50,17 @@ export function ClinicSearchList({ clinics }: { clinics: ClinicRow[] }) {
                 apaga a clínica inteira). */}
             <div className="flex shrink-0 items-center gap-2 pr-3">
               <ClinicReportTrigger clinicId={clinic.id} clinicName={clinic.name} nextSendDateLabel={clinic.reportNextSendDateLabel} />
+              {clinics.length > 1 && (
+                <CopyClinicConfigButton
+                  clinic={clinic}
+                  sources={clinics.filter((c) => c.id !== clinic.id)}
+                  className={`${ROW_BUTTON} hover:text-vexo-fg`}
+                />
+              )}
               <form action={deleteClinic.bind(null, clinic.id)}>
                 <ConfirmSubmitButton
                   confirmMessage={`Excluir a clínica "${clinic.name}" permanentemente? Isso apaga todos os dados dela (leads, conversas, agendamentos, histórico) e não pode ser desfeito.`}
-                  className="rounded-md border border-vexo-border px-2 py-1 text-card text-vexo-muted hover:border-vexo-error hover:text-vexo-error"
+                  className={`${ROW_BUTTON} hover:border-vexo-error hover:text-vexo-error`}
                 >
                   Excluir
                 </ConfirmSubmitButton>

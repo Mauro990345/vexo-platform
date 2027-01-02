@@ -88,6 +88,7 @@ describe("Contas — lista com botão Relatório, sem rolagem horizontal", () =>
       const row = page.locator("li", { hasText: "Clínica com Nome Bem Longo" });
       const nameBox = await row.getByText("Clínica com Nome Bem Longo", { exact: false }).boundingBox();
       const reportBox = await row.getByRole("button", { name: /^Relatório/ }).boundingBox();
+      const copyBox = await row.getByRole("button", { name: "Copiar", exact: true }).boundingBox();
       const deleteBox = await row.getByRole("button", { name: "Excluir" }).boundingBox();
 
       expect(nameBox).not.toBeNull();
@@ -97,10 +98,12 @@ describe("Contas — lista com botão Relatório, sem rolagem horizontal", () =>
       // Nunca sobrepostos entre si (o nome termina antes do botão
       // Relatório começar, que termina antes do Excluir começar).
       expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(reportBox!.x + 1);
-      expect(reportBox!.x + reportBox!.width).toBeLessThan(deleteBox!.x);
+      expect(reportBox!.x + reportBox!.width).toBeLessThan(copyBox!.x);
+      expect(copyBox!.x + copyBox!.width).toBeLessThan(deleteBox!.x);
+      expect(copyBox!.height).toBe(deleteBox!.height);
       // Espaço real entre Relatório e Excluir (pedido explícito, "evitar
       // clique errado") — mais que só os 1-2px de uma borda encostada.
-      expect(deleteBox!.x - (reportBox!.x + reportBox!.width)).toBeGreaterThan(4);
+      expect(deleteBox!.x - (copyBox!.x + copyBox!.width)).toBeGreaterThan(4);
 
       await page.close();
     });

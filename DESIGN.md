@@ -2235,9 +2235,10 @@ Quem falta é acompanhado só pela sequência automática "Não compareceu". Sa�
 Follow-up > Cards do Painel e os cards "Faltou" de "Para fazer hoje" (menções acima a eles são
 histórico). O botão "Não compareceu" e o status "Faltou" seguem iguais.
 
-## "Copiar de outra conta"
+## Copiar configuração entre contas
 
-Botão pequeno (borda, `text-meta`) à direita do título de Automações. Abre uma janelinha (`<dialog>`
-nativo, `w-80`): conta de origem, caixas "Briefing", "Agente de IA" e "Automações", uma frase de aviso
-e "Cancelar"/"Copiar". Na criação de conta, as mesmas três caixas (marcadas) ficam sob
-"Copiar configurações de".
+Em Contas, cada linha tem "Copiar" ao lado de "Relatório" e "Excluir" (mesmo tamanho e estilo); a
+conta da linha é a que recebe. Abre uma janelinha (`<dialog>` nativo, `w-80`): nome da conta, conta
+de origem, caixas "Briefing", "Agente de IA" e "Automações", uma frase de aviso e
+"Cancelar"/"Copiar"; depois, confirmação curta com "Fechar". Na criação de conta, as mesmas três
+caixas (marcadas) ficam sob "Copiar configurações de".
