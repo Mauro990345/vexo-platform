@@ -44,6 +44,11 @@ describe("copyClinicConfig", () => {
     expect(db.hotLeadConfig.upsert.mock.calls[0]![0].update).toEqual({ dailyLimit: 8 });
   });
 
+  it("briefing copiado é marcado (o link público não mostra)", async () => {
+    await copyClinicConfig("a", "b", { briefing: true, agent: false, automations: false });
+    expect(db.briefing.upsert.mock.calls[0]![0]).toMatchObject({ create: { copied: true }, update: { copied: true } });
+  });
+
   it("recusa copiar a conta nela mesma", async () => {
     await expect(copyClinicConfig("a", "a", { briefing: true, agent: true, automations: true })).rejects.toThrow();
   });

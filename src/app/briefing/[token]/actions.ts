@@ -50,6 +50,7 @@ export async function submitBriefing(
     ...answers.data,
     ...briefingAddressColumns(address),
     contactWhatsapps: whatsappResult.numbers,
+    copied: false,
   };
 
   // Endereço e WhatsApp(s) vão também para a conta — só nos campos ainda

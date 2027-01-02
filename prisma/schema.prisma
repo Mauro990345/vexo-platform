@@ -582,6 +582,9 @@ model Briefing {
   // se a lista estiver vazia).
   contactWhatsapps String[] @default([])
 
+  // Veio de "Copiar de outra conta": o link público não mostra até o cliente enviar as respostas dele.
+  copied Boolean @default(false)
+
   submittedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
